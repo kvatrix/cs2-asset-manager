@@ -1,5 +1,7 @@
 # CS2 Asset Manager для Blender
 
+**Автор аддона: kvatrix**
+
 Аддон для сборки и анимации сцен в Blender 5.0 на Windows x64. Работает с локальной библиотекой моделей, текстур и анимаций.
 
 ## Установка
@@ -52,6 +54,6 @@ rustc --edition 2021 --crate-type cdylib -O -C panic=abort vm_fx.rs -o vm_fx.dll
 
 Из корня репозитория создай ZIP зафиксированной версии командой `git archive --format=zip -o CS2_Asset_Manager_2.9.0_Windows_x64.zip HEAD CS2_ASSET_MANAGER_FULL_V2`. Внутри архива должна быть одна папка `CS2_ASSET_MANAGER_FULL_V2` с `__init__.py`.
 
-## Благодарности
+## Сторонние проекты и ссылки
 
-Автор сборки — kvatrix. Ссылки из панели Credits: [CS2 Stickers](https://github.com/KeisariKine/cs2-stickers-blender), [Blender CSGO Rigger](https://github.com/mpsterprod/Blender-CSGO-Rigger), [SaturnHitting](https://twitter.com/SaturnHitting).
+Ссылки из панели Credits: [CS2 Stickers](https://github.com/KeisariKine/cs2-stickers-blender), [Blender CSGO Rigger](https://github.com/mpsterprod/Blender-CSGO-Rigger), [SaturnHitting](https://twitter.com/SaturnHitting).
