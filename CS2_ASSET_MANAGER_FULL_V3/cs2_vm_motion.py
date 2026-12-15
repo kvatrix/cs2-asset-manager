@@ -1,7 +1,7 @@
 """Blender camera sampling, live preview and action baking for the viewmodel."""
 import ctypes as ct
 from math import ceil
-from pathlib import Path
+from . import cs2_native
 
 import bpy
 from bpy.app.handlers import persistent
@@ -19,7 +19,7 @@ _history = {}
 def solver():
     global _native
     if _native is None:
-        lib = ct.CDLL(str(Path(__file__).with_name('vm_motion.dll')))
+        lib = cs2_native.library('vm_motion.dll')
         fn = lib.vm_motion
         ptr = ct.POINTER(ct.c_double)
         fn.argtypes = [ptr, ct.c_size_t, ct.c_double, ct.c_double, ptr, ptr]

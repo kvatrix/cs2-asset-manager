@@ -1,5 +1,6 @@
 //! One cold import per process. Blender only sees completely published directories.
 mod agent;
+mod update;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 #[cfg(windows)]
@@ -165,6 +166,11 @@ fn single_file(dir: &Path, uri: &Value) -> Result<PathBuf> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [op, version, directory] = &args[..] {
+        if op == "--update" {
+            return update::run(version, Path::new(directory));
+        }
+    }
     let [vpk, source, kind, dest, file] = &args[..] else {
         return Err("Expected vpk, source, kind, cache entry and filename".into());
     };

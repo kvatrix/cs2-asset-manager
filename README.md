@@ -4,10 +4,12 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.1.0_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.1.0/CS2_Asset_Manager_3.1.0_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.1.1_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.1.1/CS2_Asset_Manager_3.1.1_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager** и выбери источник.
+
+**Обновление с 3.1.1.** В панели **Asset Manager V3** или в настройках аддона нажми **Update** рядом с номером версии. Если Blender отключил сеть, включи **Allow Online Access**. По нажатию аддон проверит релизы V3 на GitHub, включая предварительные, скачает новый ZIP, сверит SHA-256 и проверит запуск в фоновом Blender. Закрой окно браузера ассетов и приостанови воспроизведение для применения обновления. Открытая сцена и настройки сохраняются. **Cancel** отменяет загрузку, **Up to date** означает, что новых версий нет.
 
 | Источник | Откуда загружаются модели |
 |---|---|

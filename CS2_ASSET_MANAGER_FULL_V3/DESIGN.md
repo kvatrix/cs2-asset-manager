@@ -6,6 +6,10 @@ conversion reserve a single status line with the time icon and Esc cancellation;
 show the active model in the workspace status bar. The preferences use the same
 source row, a game folder and a cache location. Only show local model paths
 when the selected source uses them. All directory fields use native file browsing.
+Above the source selector, align the installed version and Update on a native
+row shared by the sidebar and preferences. Update becomes Cancel while checking,
+downloading and validating. Show one status line, wrapping errors below the row.
+When offline, expose Blender's Allow Online Access control next to this action.
 
 Use Blender's native N-panel layout, theme, type, spacing, focus and interaction feedback.
 Face Rig is a collapsed peer in CS2 Asset Manager. Selection determines the character.

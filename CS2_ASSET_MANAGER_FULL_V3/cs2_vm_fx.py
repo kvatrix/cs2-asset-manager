@@ -1,7 +1,7 @@
 """Editable Blender shot cues. Native constraints, shape keys and simple drivers
 keep playback deterministic on scrubs, in saved scenes and during rendering."""
 import ctypes as ct
-from pathlib import Path
+from . import cs2_native
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
@@ -33,7 +33,7 @@ class _Element(ct.Structure):
 def _geometry(kind, seed):
     global _native
     if _native is None:
-        lib = ct.CDLL(str(Path(__file__).with_name('vm_fx.dll')))
+        lib = cs2_native.library('vm_fx.dll')
         fn = lib.vm_fx_geometry
         fn.argtypes = [ct.c_uint32, ct.c_uint32, ct.POINTER(_Element), ct.c_size_t]
         fn.restype = ct.c_size_t

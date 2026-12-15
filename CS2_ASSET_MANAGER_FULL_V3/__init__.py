@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 1, 0),
+    "version": (3, 1, 1),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -30,6 +30,7 @@ from . import cs2_viewmodel
 from . import cs2_maza
 from . import cs2_vm_slots
 from . import cs2_vm_settings
+from . import cs2_update
 from . import game_assets
 
 ADDON_NAME = __name__.partition('.')[0]
@@ -308,6 +309,7 @@ class PreviewsExamplePanel(bpy.types.Panel):
         wm = context.window_manager
         layout.scale_y = 1.2
 
+        cs2_update.draw(layout)
         game_assets.draw(layout)
         layout.label(text="Select Your Agent", icon='COMMUNITY')
         asset_selection_box = layout.box()
@@ -3655,6 +3657,7 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
     
     def draw(self, context):
         layout = self.layout
+        cs2_update.draw(layout)
         layout.row(align=True).prop(self, "asset_source", expand=True)
         layout.prop(self, "cs2_game_path")
         if self.asset_source != 'LOCAL':
@@ -3952,6 +3955,7 @@ def register():
     cs2_vm_slots.register(cs2_viewmodel.CS2Viewmodel)
     cs2_vm_settings.register()
     bpy.utils.register_class(cs2_maza.CS2VM_OT_maza)
+    cs2_update.register()
 
 
 def unregister():
@@ -3959,6 +3963,7 @@ def unregister():
 
     if bpy.app.timers.is_registered(auto_detect_paths):
         bpy.app.timers.unregister(auto_detect_paths)
+    cs2_update.unregister()
     game_assets.shutdown()
     bpy.utils.unregister_class(cs2_maza.CS2VM_OT_maza)
     cs2_vm_settings.unregister()
