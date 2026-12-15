@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 0, 1),
+    "version": (3, 0, 2),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -417,7 +417,8 @@ def draw_equipment(layout, context):
     row.scale_y = 1.3
     row.operator(op, text=f"Import {title}" if title else "Import", icon='IMPORT')
     if tab == 'GLOVE':
-        row.operator(OBJECT_OT_connect_mesh_to_armature.bl_idname, text="Change Glove", icon='MOD_ARMATURE')
+        if scene.gloves_enum != 'bare_arms':
+            row.operator(OBJECT_OT_connect_mesh_to_armature.bl_idname, text="Change Glove", icon='MOD_ARMATURE')
         return
     if title and not scene.cs2_vm.root:
         box.operator("cs2_vm.import_model", text="Import Viewmodel", icon='CAMERA_DATA').from_picker = True
@@ -1112,6 +1113,8 @@ def item_icon(kind, item_id):
     key = kind + "/" + item_id
     if key not in pcoll:
         path = os.path.join(os.path.dirname(__file__), "previews", kind, item_id + ".png")
+        if kind == 'gloves' and item_id == 'bare_arms':
+            path = str(cs2_viewmodel.gloves.preview_path(item_id, ''))
         if not os.path.isfile(path):
             return 0
         pcoll.load(key, path, 'IMAGE')
@@ -1140,7 +1143,8 @@ gloves_items = [('glove_bloodhound', "Bloodhound", ""),
                ('glove_motorcycle', "Motorcycle", ""),
                ('glove_slick', "Slick/Driver", ""),
                ('glove_specialist', "Specialist", ""),
-               ('glove_sporty', "Sporty", ""),]
+               ('glove_sporty', "Sporty", ""),
+               ('bare_arms', "Bare Arms", "Local first-person hands without gloves")]
 
 def update_gloves(self, context):
     print("Selected gloves:", self.gloves_enum)
@@ -1157,6 +1161,8 @@ _equipment_props["gloves_enum"] = bpy.props.EnumProperty(
 )
 
 def get_gloves_file_path(gloves_id):
+    if gloves_id == 'bare_arms':
+        return str(game_assets.bare_arms())
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
     gloves_base_path = addon_prefs.gloves_base_path
 
@@ -3342,9 +3348,15 @@ def mix_socket(sockets, identifier):
 
 
 def ensure_eye_group(variant, image):
+    # Source stores an iris mask in alpha. The sclera has valid RGB but
+    # zero alpha, so straight-alpha sampling would turn it black.
+    image.alpha_mode = 'NONE'
     name = f"CS2 Eyes ({variant})"
     group = bpy.data.node_groups.get(name)
     if group is not None:
+        for node in group.nodes:
+            if node.type == 'TEX_IMAGE' and node.image:
+                node.image.alpha_mode = 'NONE'
         return group
     group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
     interface = group.interface
@@ -3835,6 +3847,7 @@ def load_preferences():
             addon_prefs.cs2_game_path = prefs_dict.get("cs2_game_path", addon_prefs.cs2_game_path)
             addon_prefs.cod_anims_path = prefs_dict.get("cod_anims_path", addon_prefs.cod_anims_path)
             addon_prefs.mw2_anims_path = prefs_dict.get("mw2_anims_path", addon_prefs.mw2_anims_path)
+    game_assets.inherit_library(get_addon_preferences())
 
 ################################################################################################################
 #REGISTER FUNCTION

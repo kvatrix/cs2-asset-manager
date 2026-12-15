@@ -68,6 +68,8 @@ def _target(context):
 
 
 def _hands_path(glove_id, source=None):
+    if glove_id == 'bare_arms':
+        return game_assets.bare_arms()
     folder = 'glove_hardknuckle' if glove_id == 'glove_hardknuckle_black' else glove_id
     local = Path(folder) / f"v_{glove_id}.gltf"
     if (source or game_assets.mode()) != 'GAME':
@@ -96,7 +98,14 @@ def _paths(model, glove_id, sleeves):
     addon = _addon()
     fn = addon.get_knife_file_path if model.startswith('knife_') else addon.get_weapon_file_path
     def load(source):
-        getters = [lambda: Path(fn(model, source=source)), lambda: _hands_path(glove_id, source)]
+        if source == 'GAME' and glove_id == 'bare_arms':
+            game_assets.bare_arms()
+            # Use a full modern bind for the cached rig, even if the first
+            # import has the smaller legacy hand skeleton.
+            hands = 'glove_sporty'
+        else:
+            hands = glove_id
+        getters = [lambda: Path(fn(model, source=source)), lambda: _hands_path(hands, source)]
         if sleeves != 'NONE':
             getters.append(lambda: _sleeve_path(sleeves, source))
         return game_assets.together(*getters)
@@ -240,7 +249,9 @@ def _follow(arm, rig):
         bone.matrix_basis = Matrix.Identity(4)
         target = bone.name if bone.name in rig.pose.bones else targets.get(bone.name.casefold())
         if target:
-            con = bone.constraints.new('COPY_TRANSFORMS')
+            # The legacy forearm twist pivots at the elbow, not mid-forearm.
+            twist = arm.get('cs2_legacy_hands') and bone.name.lower().endswith('_twist')
+            con = bone.constraints.new('COPY_ROTATION' if twist else 'COPY_TRANSFORMS')
             con.target = rig
             con.subtarget = target
             con.owner_space = con.target_space = 'POSE'
@@ -309,7 +320,8 @@ def _remove_objects(objects):
 
 def replace_gloves(context, vm, old, glove_id, skin):
     """Swap only the hand mesh and its armature, retaining the shot and sleeves."""
-    path = _hands_path(glove_id, _rig_source(vm))
+    # Bare Arms always comes from disk, including on an existing Game rig.
+    path = game_assets.bare_arms() if glove_id == 'bare_arms' else _hands_path(glove_id, _rig_source(vm))
     if not path.is_file():
         raise ValueError(f"Missing asset: {path}")
     if context.mode != 'OBJECT':
@@ -321,6 +333,9 @@ def replace_gloves(context, vm, old, glove_id, skin):
         raise ValueError("The original arm rig is missing")
     try:
         arm = _import_part(path, vm.collection, vm.offset)
+        if glove_id == 'bare_arms' and vm.rig.get('cs2_game_item'):
+            from . import game_rig
+            game_rig.adapt_bare(context, arm)
         _follow(arm, vm.rig)
         mesh = next(o for o in arm.children if o.type == 'MESH')
         mesh['cs2_vm_gloves'] = glove_id
@@ -462,13 +477,20 @@ def _build(context, vm, camera, paths):
                 _idle(rig, paths[0])
         limbs = []
         for index, path in enumerate(paths[1:]):
-            arm = _import_part(path, collection, vm.offset)
+            bare = index == 0 and vm.gloves == 'bare_arms' and rig.get('cs2_game_item')
+            arm = _import_part(game_assets.bare_arms() if bare else path, collection, vm.offset)
             if prepare_game_rig and index == 0:
                 from . import game_rig
                 if not (rig.animation_data and rig.animation_data.nla_tracks.get('firstperson_idle')):
-                    game_rig.prepare(context, rig, arm, paths[0])
+                    template = _import_part(path, collection, vm.offset) if bare else arm
+                    game_rig.prepare(context, rig, template, paths[0])
+                    if bare:
+                        _remove_objects([template, *template.children_recursive])
                     game_assets.store_rig(paths[0], rig)
                 _idle(rig, paths[0])
+            if bare:
+                from . import game_rig
+                game_rig.adapt_bare(context, arm)
             _follow(arm, rig)
             limbs.extend(o for o in arm.children_recursive if o.type == 'MESH')
         hands = limbs[0]
@@ -768,7 +790,7 @@ def register():
                 'sleeve_tm_jumpsuit', 'sleeve_tm_professional'):
         _sleeve_enum[key] = (key, key, '')
     refresh_sleeves()
-    glove_items = addon.gloves_items + [('bare_arms', "Bare Arms", ""), ('glove_fingerless', "Fingerless", ""),
+    glove_items = addon.gloves_items + [('glove_fingerless', "Fingerless", ""),
                                        ('glove_fullfinger', "Full Finger", ""), ('glove_hardknuckle', "Hard Knuckle", ""),
                                        ('glove_hardknuckle_black', "Hard Knuckle Black", "")]
     CS2Viewmodel.__annotations__.update(

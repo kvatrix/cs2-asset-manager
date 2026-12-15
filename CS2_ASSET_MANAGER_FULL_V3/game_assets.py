@@ -46,6 +46,47 @@ def mode():
     return prefs().asset_source
 
 
+def inherit_library(settings):
+    """Only fill empty library fields; keep V3 preferences independent."""
+    if not settings or settings.assets_root:
+        return
+    parent = Path(__file__).resolve().parent.parent
+    for module in ('CS2_ASSET_MANAGER_FULL_V2', 'CS2_ASSET_MANAGER_FULL'):
+        path = parent / module / 'addon_prefs.json'
+        try:
+            saved = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(saved, dict):
+            continue
+        for field in ('agent_base_path', 'gloves_base_path', 'weapons_base_path', 'knife_base_path'):
+            value = saved.get(field)
+            if (not getattr(settings, field) and isinstance(value, str) and
+                    Path(value).is_absolute() and os.path.isdir(value)):
+                setattr(settings, field, value)
+
+
+def bare_arms():
+    """Modern VPK gloves only contain the exposed skin, not whole hands."""
+    p = prefs()
+    folders = []
+    if p.gloves_base_path:
+        arms = Path(bpy.path.abspath(p.gloves_base_path))
+        folders.extend((arms / 'bare_arms', arms / 'Shared', arms,
+                        arms.parent.parent / '1 view' / 'Arms' / 'Shared'))
+    if p.assets_root:
+        base = Path(bpy.path.abspath(p.assets_root))
+        folders.extend((base / '1 view' / 'Arms' / 'Shared', base / 'Arms' / 'Shared', base / 'Shared'))
+    if p.agent_base_path:
+        folders.append(Path(bpy.path.abspath(p.agent_base_path)) / 'shared' / 'arms' / 'bare_arms')
+    for folder in folders:
+        for ext in ('.gltf', '.glb'):
+            path = folder / ('v_bare_arms' + ext)
+            if path.is_file() and (ext == '.glb' or path.with_suffix('.bin').is_file()):
+                return path
+    raise ValueError('Bare Arms needs the local v_bare_arms model. Set Assets Folder or the glove path in Preferences.')
+
+
 def cache_dir():
     custom = prefs().game_cache
     if custom:
@@ -108,8 +149,6 @@ def _resource(local, kind, key):
         if key == 'glove_hardknuckle_black':
             stem = 'agents/models/ctm_fbi/ctm_fbi'
         else:
-            if key == 'bare_arms':
-                raise ValueError('Bare hands require the Local model. Choose gloves for Game.')
             stem = f'agents/models/shared/arms/{key}/{key}'
     else:
         raise ValueError(f'Unknown model type: {kind}')
@@ -214,8 +253,12 @@ def revision(vpk):
 def resolve(local_path, kind, key, *, source=None):
     local = Path(bpy.path.abspath(str(local_path)))
     source = source or mode()
-    if source != 'GAME' and local.is_absolute() and local.is_file():
-        return str(local)
+    if source != 'GAME' and local.is_absolute() and local.suffix.lower() in ('.gltf', '.glb'):
+        if local.is_file():
+            return str(local)
+        alternate = local.with_suffix('.glb' if local.suffix.lower() == '.gltf' else '.gltf')
+        if alternate.is_file():
+            return str(alternate)
     if source == 'LOCAL':
         raise ValueError(f'Local model missing: {local.name}. Check Assets Folder.')
     vpk = archive()
@@ -367,6 +410,9 @@ def draw(layout):
         layout.label(text='Preparing model…   Esc to cancel', icon='TIME')
     elif mode() == 'GAME' and not archive():
         layout.prop(prefs(), 'cs2_game_path', text='CS2 folder')
+    elif mode() == 'LOCAL' and not all(getattr(prefs(), field) for field in (
+            'agent_base_path', 'gloves_base_path', 'weapons_base_path', 'knife_base_path')):
+        layout.prop(prefs(), 'assets_root', text='Assets Folder')
 
 
 @bpy.app.handlers.persistent

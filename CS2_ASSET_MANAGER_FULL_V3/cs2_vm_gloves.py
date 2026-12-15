@@ -76,10 +76,7 @@ def gallery():
     if library:
         with bpy.data.libraries.load(library) as (src, _):
             names = sorted(src.materials)
-    for family in [*_FAMILIES, *_HARD_KNUCKLE, *_PLAIN]:
-        if family == 'bare_arms' and (game_assets.mode() == 'GAME' or not (
-                Path(bpy.path.abspath(cs2_anim.prefs().gloves_base_path)) / 'bare_arms' / 'v_bare_arms.gltf').is_file()):
-            continue
+    for family in [*_PLAIN, *_FAMILIES, *_HARD_KNUCKLE]:
         finishes = [n for n in names if _compatible(family, n)] if family in _FAMILIES else []
         for name in ['', *finishes]:
             key = family + ':' + name
@@ -324,6 +321,8 @@ class CS2VM_OT_select_gloves(bpy.types.Operator):
         try:
             if family not in {*_PLAIN, *_HARD_KNUCKLE, *_FAMILIES} or (name and not _compatible(family, name)):
                 raise ValueError("Select a compatible glove finish")
+            if family == 'bare_arms':
+                game_assets.bare_arms()
             if name and not finish_library():
                 raise ValueError("Reopen Gloves to choose an available finish")
             if mesh:

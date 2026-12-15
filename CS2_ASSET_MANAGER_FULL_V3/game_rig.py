@@ -53,6 +53,44 @@ def _frame(p, q):
     return _AXES @ anim.local_matrix(p, q)
 
 
+def adapt_bare(context, arm):
+    """Move a legacy v_bare_arms bind into modern Viewmodel pose space."""
+    basis = arm.matrix_basis.copy()
+    if not 0.0253 < basis.to_scale().x < 0.0255:
+        raise ValueError("Unsupported Bare Arms rig. Select the local Source v_bare_arms model.")
+    arm.data.transform(basis)
+    arm.matrix_basis = Matrix.Identity(4)
+    for mesh in arm.children:
+        if mesh.type == 'MESH':
+            mesh.data.transform(basis, shape_keys=True)
+            mesh['cs2_game_limb'] = True
+    # Legacy forearms and the mirrored right fingers use opposite joint axes.
+    # Change rest frames, not the animated rig shared by the other gloves.
+    objects = context.view_layer.objects
+    active = objects.active
+    try:
+        objects.active = arm
+        arm.select_set(True)
+        bpy.ops.object.mode_set(mode='EDIT')
+        try:
+            for b in arm.data.edit_bones:
+                b.use_connect = False
+            for b in arm.data.edit_bones:
+                name = b.name.lower()
+                if name.startswith('arm_lower_'):
+                    axis = 'X' if name.startswith('arm_lower_l') else 'Y'
+                elif name.endswith('_r') and name.startswith(('hand_', 'finger_')):
+                    axis = 'Z'
+                else:
+                    continue
+                b.matrix = b.matrix @ Matrix.Rotation(np.pi, 4, axis)
+        finally:
+            bpy.ops.object.mode_set(mode='OBJECT')
+    finally:
+        objects.active = active
+    arm['cs2_legacy_hands'] = True
+
+
 def _extend(context, rig, hands, sk):
     """Mirror the glove bind and hierarchy for _follow; retain VM helper bones."""
     # Some first-person gloves come from a full agent. Do not copy the
