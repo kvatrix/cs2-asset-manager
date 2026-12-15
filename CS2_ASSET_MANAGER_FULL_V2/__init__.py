@@ -3479,6 +3479,11 @@ class OBJECT_OT_cs2_add_eyes(bpy.types.Operator):
 #REGISTER PATH
 ################################################################################################################
 
+def _update_assets_root(prefs, context):
+    if not _loading_prefs:
+        apply_detected_paths(prefs, prefs.assets_root, report=True)
+
+
 class MyAddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __name__  
 
@@ -3486,7 +3491,7 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
         name="Assets Folder", subtype='DIR_PATH',
         description="The folder with all the decompiled assets (agents, weapons, gloves, Black Ops 2 animations): "
                     "the paths below are found inside it",
-        update=lambda self, context: None if _loading_prefs else apply_detected_paths(self, self.assets_root, report=True))
+        update=_update_assets_root)
     gloves_base_path: bpy.props.StringProperty(name="Decompiled Glove Path", subtype='DIR_PATH')
     weapons_base_path: bpy.props.StringProperty(name="Decompiled Weapons Path", subtype='DIR_PATH')
     knife_base_path: bpy.props.StringProperty(name="Decompiled Knives Path", subtype='DIR_PATH')
@@ -3593,6 +3598,8 @@ def apply_detected_paths(prefs, root, report=False):
         install_shipped_data(found["cs2_game_path"])
     if found:
         save_preferences()
+        if "gloves_base_path" in found:
+            cs2_viewmodel._sleeve_items[:] = cs2_viewmodel._sleeves()
     return found
 
 
