@@ -7,7 +7,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatPrope
 from mathutils import Matrix
 
 from . import cs2_anim, cs2_skins, cs2_vm_motion as motion, cs2_vm_clips as clips
-from . import cs2_vm_gloves as gloves, cs2_vm_fx as fx
+from . import cs2_vm_gloves as gloves, cs2_vm_fx as fx, game_assets
 
 
 def _addon():
@@ -27,15 +27,32 @@ def _sleeves_path():
 
 
 def _sleeves():
-    root = _sleeves_path()
+    mode = game_assets.mode()
     items = [('NONE', "None", "Bare forearms")]
-    for side in ('CT', 'T'):
-        for path in sorted((root / side / 'Sleeves').glob('*/*.gltf')):
-            title = path.parent.name
-            if path.stem.endswith('_variantf'):
-                title += " F"
-            items.append((path.stem, f"{side} / {title}", str(path.relative_to(root))))
+    if mode != 'GAME':
+        root = _sleeves_path()
+        for side in ('CT', 'T'):
+            for path in sorted((root / side / 'Sleeves').glob('*/*.gltf')):
+                title = path.parent.name
+                if path.stem.endswith('_variantf'):
+                    title += " F"
+                items.append((path.stem, f"{side} / {title}", str(path.relative_to(root))))
+    if mode != 'LOCAL':
+        local = {key for key, _, _ in items}
+        items.extend(item for item in game_assets.sleeve_items() if item[0] not in local)
     return items
+
+
+def refresh_sleeves(*, force=True):
+    global _sleeve_source
+    mode = game_assets.mode()
+    source = (mode, None if mode == 'GAME' else _arms_path())
+    if force or source != _sleeve_source:
+        _sleeve_items[:] = _sleeves()
+        _sleeve_source = source
+        # Blender stores enum indices. Keep previously assigned slots when
+        # switching sources, but offer only the current items in the picker.
+        _sleeve_enum.update((item[0], item) for item in _sleeve_items)
 
 
 def _camera(context):
@@ -50,20 +67,48 @@ def _target(context):
     return context.scene.cs2_vm.camera or _camera(context)
 
 
-def _hands_path(glove_id):
+def _hands_path(glove_id, source=None):
     folder = 'glove_hardknuckle' if glove_id == 'glove_hardknuckle_black' else glove_id
-    return _arms_path() / folder / f"v_{glove_id}.gltf"
+    local = Path(folder) / f"v_{glove_id}.gltf"
+    if (source or game_assets.mode()) != 'GAME':
+        local = _arms_path() / local
+    return Path(game_assets.resolve(str(local), 'glove', glove_id, source=source))
 
 
-def _paths(vm):
+def _sleeve_path(key, source=None):
+    if key == 'NONE':
+        return None
+    rel = next((p for stem, _, p in _sleeve_items if stem == key), None)
+    if not rel:
+        raise ValueError("Select an available sleeve set")
+    local = rel if (source or game_assets.mode()) == 'GAME' else _sleeves_path() / rel
+    return Path(game_assets.resolve(str(local), 'sleeve', key, source=source))
+
+
+def _rig_source(vm):
+    source = 'GAME' if vm.rig.get('cs2_game_item') else 'LOCAL'
+    if game_assets.mode() not in ('AUTO', source):
+        raise ValueError('Use Replace Model first to switch the Viewmodel source')
+    return source
+
+
+def _paths(model, glove_id, sleeves):
     addon = _addon()
-    fn = addon.get_knife_file_path if vm.model.startswith('knife_') else addon.get_weapon_file_path
-    paths = [Path(bpy.path.abspath(fn(vm.model))), _hands_path(vm.gloves)]
-    if vm.sleeves != 'NONE':
-        rel = next((p for key, _, p in _sleeve_items if key == vm.sleeves), None)
-        if not rel:
-            raise ValueError("Select an available sleeve set")
-        paths.append(_sleeves_path() / rel)
+    fn = addon.get_knife_file_path if model.startswith('knife_') else addon.get_weapon_file_path
+    def load(source):
+        getters = [lambda: Path(fn(model, source=source)), lambda: _hands_path(glove_id, source)]
+        if sleeves != 'NONE':
+            getters.append(lambda: _sleeve_path(sleeves, source))
+        return game_assets.together(*getters)
+    # The legacy pack uses inches, while current game limbs use metres.
+    # Never silently mix incompatible bind spaces on the same rig.
+    if game_assets.mode() == 'AUTO':
+        try:
+            paths = load('LOCAL')
+        except ValueError:
+            paths = load('GAME')
+    else:
+        paths = load(game_assets.mode())
     for path in paths:
         if not path.is_file():
             raise ValueError(f"Missing asset: {path}")
@@ -190,21 +235,28 @@ def _idle(arm, path):
 
 def _follow(arm, rig):
     arm.animation_data_clear()
+    targets = {bone.name.casefold(): bone.name for bone in rig.pose.bones}
     for bone in arm.pose.bones:
         bone.matrix_basis = Matrix.Identity(4)
-        if bone.name in rig.pose.bones:
+        target = bone.name if bone.name in rig.pose.bones else targets.get(bone.name.casefold())
+        if target:
             con = bone.constraints.new('COPY_TRANSFORMS')
             con.target = rig
-            con.subtarget = bone.name
+            con.subtarget = target
             con.owner_space = con.target_space = 'POSE'
 
 
 def _hands(vm):
+    legacy = None
     for part in vm.parts:
         obj = part.object
-        if obj and obj.type == 'MESH' and obj.parent != vm.rig and 'finger_index_0_l' in obj.vertex_groups:
+        if not obj or obj.type != 'MESH' or obj.parent == vm.rig:
+            continue
+        if obj.get('cs2_vm_gloves'):
             return obj
-    return None
+        if 'finger_index_0_l' in obj.vertex_groups or 'finger_index_0_L' in obj.vertex_groups:
+            legacy = obj
+    return legacy
 
 
 def _glove_id(mesh):
@@ -227,7 +279,8 @@ def _hand_controls(root, meshes):
             name = 'VM • Hide ' + side
             if mesh.modifiers.get(name):
                 continue
-            indices = [v.index for v in mesh.data.vertices if (v.co.z >= 0) == (sign > 0)]
+            axis = 0 if mesh.get('cs2_game_limb') else 2
+            indices = [v.index for v in mesh.data.vertices if (v.co[axis] >= 0) == (sign > 0)]
             group = mesh.vertex_groups.new(name=name)
             group.add(indices, 1., 'REPLACE')
             mask = mesh.modifiers.new(name, 'MASK')
@@ -256,7 +309,7 @@ def _remove_objects(objects):
 
 def replace_gloves(context, vm, old, glove_id, skin):
     """Swap only the hand mesh and its armature, retaining the shot and sleeves."""
-    path = _hands_path(glove_id)
+    path = _hands_path(glove_id, _rig_source(vm))
     if not path.is_file():
         raise ValueError(f"Missing asset: {path}")
     if context.mode != 'OBJECT':
@@ -345,24 +398,26 @@ class CS2VM_OT_sleeves(bpy.types.Operator):
     bl_options = {'UNDO'}
     key: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
+    @game_assets.deferred
     def execute(self, context):
         from . import cs2_browser
         vm = context.scene.cs2_vm
-        if not self.key:
-            _sleeve_items[:] = _sleeves()
-            entries, icons = [], {}
-            for key, title, _ in _sleeve_items:
-                side, _, name = title.partition(' / ')
-                entries.append((key, name or "Bare Forearms", side if name else "Bare"))
-                icons[key] = str(Path(__file__).parent / 'previews' / 'sleeves' / (key + '.png'))
-            return cs2_browser.open_wearable(context, cs2_browser.SLEEVES, entries, icons)
         try:
-            rel = next((p for key, _, p in _sleeve_items if key == self.key), None)
-            if not rel:
-                raise ValueError("Unknown sleeve set")
+            refresh_sleeves(force=not self.key)
+            if not self.key:
+                entries, icons = [], {}
+                for key, title, _ in _sleeve_items:
+                    side, _, name = title.partition(' / ')
+                    entries.append((key, name or "Bare Forearms", side if name else "Bare"))
+                    icons[key] = str(Path(__file__).parent / 'previews' / 'sleeves' / (key + '.png'))
+                return cs2_browser.open_wearable(context, cs2_browser.SLEEVES, entries, icons)
             if vm.root:
-                _replace_sleeves(context, vm, _sleeves_path() / rel if self.key != 'NONE' else None)
+                _replace_sleeves(context, vm, _sleeve_path(self.key, _rig_source(vm)))
+            elif not any(key == self.key for key, _, _ in _sleeve_items):
+                raise ValueError("Unknown sleeve set")
             vm.sleeves = self.key
+        except game_assets.Pending:
+            raise
         except Exception as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
@@ -370,10 +425,12 @@ class CS2VM_OT_sleeves(bpy.types.Operator):
 
 
 def _draw_sleeves(layout, vm):
-    title = next((title for key, title, _ in _sleeve_items if key == vm.sleeves), "None")
+    refresh_sleeves(force=False)
+    selected = vm.sleeves
+    title = next((title for key, title, _ in _sleeve_items if key == selected), "Unavailable")
     row = layout.row(align=True)
     row.operator("cs2_vm.sleeves", text="Sleeves: " + title, icon='FILE_IMAGE')
-    if vm.sleeves != 'NONE':
+    if selected != 'NONE':
         row.operator("cs2_vm.sleeves", text="", icon='X').key = 'NONE'
 
 
@@ -383,14 +440,15 @@ def _build(context, vm, camera, paths):
     selection, active = list(context.selected_objects), context.active_object
     source = cs2_skins.skin_owner(active)
     fresh = not vm.root
-    collection = bpy.data.collections.new("CS2 Viewmodel") if fresh else vm.collection
     # Keep explicit references: duplicates in the same collection belong to the artist.
     old = [part.object for part in vm.parts if part.object and part.object.type != 'EMPTY']
     # Changing hands or sleeves should not rebuild the animation and skin owner.
     reuse = vm.rig and Path(vm.rig.get(cs2_anim.MODEL_PATH_KEY, '')) == paths[0]
+    prepare_game_rig = not reuse and game_assets.is_game_path(paths[0])
     keep = {vm.rig, *vm.rig.children_recursive} if reuse else set()
     retained = [obj for obj in old if obj in keep]
     old = [obj for obj in old if obj not in keep]
+    collection = bpy.data.collections.new("CS2 Viewmodel") if fresh else vm.collection
     if fresh:
         scene.collection.children.link(collection)
     try:
@@ -400,10 +458,17 @@ def _build(context, vm, camera, paths):
             rig = vm.rig
         else:
             rig = _import_part(paths[0], collection, vm.offset)
-            _idle(rig, paths[0])
+            if not prepare_game_rig:
+                _idle(rig, paths[0])
         limbs = []
-        for path in paths[1:]:
+        for index, path in enumerate(paths[1:]):
             arm = _import_part(path, collection, vm.offset)
+            if prepare_game_rig and index == 0:
+                from . import game_rig
+                if not (rig.animation_data and rig.animation_data.nla_tracks.get('firstperson_idle')):
+                    game_rig.prepare(context, rig, arm, paths[0])
+                    game_assets.store_rig(paths[0], rig)
+                _idle(rig, paths[0])
             _follow(arm, rig)
             limbs.extend(o for o in arm.children_recursive if o.type == 'MESH')
         hands = limbs[0]
@@ -411,7 +476,7 @@ def _build(context, vm, camera, paths):
         previous = _hands(vm)
         if previous and _glove_id(previous) == vm.gloves:
             gloves.transfer(previous, hands, vm.gloves)
-        elif vm.glove_finish and gloves._compatible(vm.gloves, vm.glove_finish):
+        elif vm.glove_finish and gloves._compatible(vm.gloves, vm.glove_finish) and gloves.finish_library():
             gloves.apply(hands, vm.gloves, vm.glove_finish)
         _hand_controls(vm.root, limbs)
         if not reuse and source and cs2_skins.model_key_of(source) == cs2_skins.model_key_of(rig):
@@ -488,6 +553,7 @@ class CS2VM_OT_import(bpy.types.Operator):
     def poll(cls, context):
         return context.mode == 'OBJECT'
 
+    @game_assets.deferred
     def execute(self, context):
         scene = context.scene
         vm = scene.cs2_vm
@@ -499,12 +565,19 @@ class CS2VM_OT_import(bpy.types.Operator):
             self.report({'ERROR'}, "Incomplete rig. Remove Viewmodel before importing again")
             return {'CANCELLED'}
         try:
+            model, glove_id = vm.model, vm.gloves
             if self.from_picker:
-                vm.model = scene.knife_enum if scene.cs2_item_tab == 'KNIFE' else scene.weapon_enum
+                model = scene.knife_enum if scene.cs2_item_tab == 'KNIFE' else scene.weapon_enum
                 if not vm.is_property_set("gloves"):
-                    vm.gloves = scene.gloves_enum
+                    glove_id = scene.gloves_enum
+            refresh_sleeves(force=False)
+            paths = _paths(model, glove_id, vm.sleeves)
             motion.solver()
-            _build(context, vm, camera, _paths(vm))
+            if self.from_picker:
+                vm.model, vm.gloves = model, glove_id
+            _build(context, vm, camera, paths)
+        except game_assets.Pending:
+            raise
         except Exception as exc:
             self.report({'ERROR'}, f"Viewmodel: {exc}")
             return {'CANCELLED'}
@@ -677,16 +750,24 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
 
 _classes = (CS2VMPart, CS2Viewmodel, CS2VM_OT_import, CS2VM_OT_control, CS2VM_OT_sleeves, VIEW3D_PT_cs2_viewmodel)
 _sleeve_items = []
+_sleeve_source = None
+_sleeve_enum = {}
 
 
 def _sleeve_choices(self, context):
-    # Keep enum strings alive, including when assets were set after activation.
-    return _sleeve_items
+    refresh_sleeves(force=False)
+    return list(_sleeve_enum.values())
 
 
 def register():
     addon = _addon()
-    _sleeve_items[:] = _sleeves()
+    _sleeve_enum.clear()
+    # Reserve legacy indices even if a game-only installation has no
+    # Heavy/Jumpsuit meshes, so saved scene selections do not shift.
+    for key in ('NONE', *tuple(game_assets.SLEEVES)[:-1], 'sleeve_tm_heavy',
+                'sleeve_tm_jumpsuit', 'sleeve_tm_professional'):
+        _sleeve_enum[key] = (key, key, '')
+    refresh_sleeves()
     glove_items = addon.gloves_items + [('bare_arms', "Bare Arms", ""), ('glove_fingerless', "Fingerless", ""),
                                        ('glove_fullfinger', "Full Finger", ""), ('glove_hardknuckle', "Hard Knuckle", ""),
                                        ('glove_hardknuckle_black', "Hard Knuckle Black", "")]

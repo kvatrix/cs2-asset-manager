@@ -1,0 +1,12 @@
+[package]
+name = "cs2-assets"
+version = "3.0.0"
+edition = "2021"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+strip = true
+lto = "thin"

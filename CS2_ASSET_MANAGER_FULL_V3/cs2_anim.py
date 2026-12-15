@@ -133,7 +133,7 @@ def is_weapon_armature(obj):
     if obj is None or obj.type != 'ARMATURE':
         return False
     bones = obj.data.bones
-    return 'weapon_hand_r' in bones and 'pelvis' not in bones
+    return ('weapon_hand_r' in bones or bool(obj.get('cs2_game_item'))) and 'pelvis' not in bones
 
 
 def is_weapon(obj):
@@ -394,13 +394,13 @@ def all_library_entries(vpk):
     from . import cod_anim
     entries = gd.library_entries(vpk) if vpk is not None else []
     folder = bpy.path.abspath(getattr(prefs(), "cod_anims_path", "") or "")
-    cache = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager", "bo2_clips.json")
+    cache = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3", "bo2_clips.json")
     try:
         entries = entries + cod_anim.library_entries(folder, cache)
     except Exception as exc:  # noqa: BLE001 - the CS2 library still works
         print("Black Ops 2 animations:", exc)
     folder = bpy.path.abspath(getattr(prefs(), "mw2_anims_path", "") or "")
-    cache = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager", "mw2_clips.json")
+    cache = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3", "mw2_clips.json")
     try:
         entries = entries + cod_anim.library_entries(folder, cache, mw2=True)
     except Exception as exc:  # noqa: BLE001
@@ -1676,6 +1676,10 @@ class WeaponGrip:
 
 
 def weapon_frame_matrix(weapon, path):
+    if weapon.get("cs2_game_item"):
+        # VRF 21.2 bakes the unit and basis conversion into mesh data.
+        from .game_rig import _AXES, _INCH
+        return _AXES @ Matrix.Scale(_INCH, 4)
     frame = gltf_bone_frame(path, 'weapon_hand_r') if path else None
     if frame is None:
         raise RuntimeError("Could not read the weapon model (%s)" % (path or weapon.name))

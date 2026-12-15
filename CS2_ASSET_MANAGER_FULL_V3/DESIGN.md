@@ -1,5 +1,12 @@
 # Blender sidebar
 
+V3: a native segmented Auto / Game / Local row above the gallery selects the
+model source. Use Blender's native press, focus and disabled states. During
+conversion reserve a single status line with the time icon and Esc cancellation;
+show the active model in the workspace status bar. The preferences use the same
+source row, a game folder and a cache location. Only show local model paths
+when the selected source uses them. All directory fields use native file browsing.
+
 Use Blender's native N-panel layout, theme, type, spacing, focus and interaction feedback.
 Face Rig is a collapsed peer in CS2 Asset Manager. Selection determines the character.
 Show one build action before setup; afterwards group fitted controls and original

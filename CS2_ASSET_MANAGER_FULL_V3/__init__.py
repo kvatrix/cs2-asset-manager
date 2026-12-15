@@ -1,16 +1,14 @@
 bl_info = {
-    "name": "CS2 Asset Manager V2 - Viewmodel & Face Rig",
+    "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (2, 9, 0),
+    "version": (3, 0, 0),
     "author": "kvatrix",
-    "description": "CS2 assets, camera viewmodels, procedural motion and facial animation controls",
+    "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
 
 import bpy
 import sys
-if getattr(sys.modules.get("CS2_ASSET_MANAGER_FULL"), "__addon_enabled__", False):
-    raise RuntimeError("Disable CS2 ASSET MANAGER AND UTILITY (v1) before enabling V2.")
 import os
 import json
 import bpy.utils.previews
@@ -29,6 +27,7 @@ from . import cs2_anim
 from . import cs2_gamedata
 from . import cs2_face
 from . import cs2_viewmodel
+from . import game_assets
 
 ADDON_NAME = __name__.partition('.')[0]
 
@@ -48,15 +47,26 @@ def import_gltf(filepath, *, bone_heuristic='TEMPERANCE'):
       active collection; the weapon/knife import unlinks them from the Scene
       Collection, so the active collection is switched to it for the import.
     """
+    game = game_assets.is_game_path(filepath)
+    if game and game_assets.append_cached(filepath, bone_heuristic):
+        return {'FINISHED'}
     view_layer = bpy.context.view_layer
     previous = view_layer.active_layer_collection
     view_layer.active_layer_collection = view_layer.layer_collection
     materials_before = set(bpy.data.materials)
+    objects_before = set(bpy.data.objects) if game else None
     try:
-        result = bpy.ops.import_scene.gltf(filepath=filepath, bone_heuristic=bone_heuristic, disable_bone_shape=True)
+        result = bpy.ops.import_scene.gltf(filepath=filepath, bone_heuristic=bone_heuristic,
+                                           import_pack_images=not game, disable_bone_shape=True)
+    except Exception:
+        if game:
+            bpy.data.batch_remove(ids=set(bpy.data.objects) - objects_before)
+        raise
     finally:
         view_layer.active_layer_collection = previous
     fix_cs2_materials(set(bpy.data.materials) - materials_before)
+    if game and 'FINISHED' in result:
+        game_assets.store_import(filepath, bone_heuristic, set(bpy.data.objects) - objects_before)
     return result
 
 
@@ -268,7 +278,7 @@ def bone_widget_available(context):
 
 
 class PreviewsExamplePanel(bpy.types.Panel):
-    bl_label = "Asset Manager Panel"
+    bl_label = "Asset Manager V3"
     bl_idname = "VIEW3D_PT_asset_manager"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -280,6 +290,7 @@ class PreviewsExamplePanel(bpy.types.Panel):
         wm = context.window_manager
         layout.scale_y = 1.2
 
+        game_assets.draw(layout)
         layout.label(text="Select Your Agent", icon='COMMUNITY')
         asset_selection_box = layout.box()
 
@@ -1079,7 +1090,11 @@ gloves_items = [('glove_bloodhound', "Bloodhound", ""),
 def update_gloves(self, context):
     print("Selected gloves:", self.gloves_enum)
 
-bpy.types.Scene.gloves_enum = bpy.props.EnumProperty(
+_equipment_props = {}
+# V2 leaves these RNA properties on Scene when disabled. Restore its
+# declarations when switching back in the same Blender session.
+_prior_equipment = {}
+_equipment_props["gloves_enum"] = bpy.props.EnumProperty(
     name="gloves",
     description="Choose a gloves",
     items=lambda self, context: picture_items("gloves", gloves_items),
@@ -1101,7 +1116,7 @@ def get_gloves_file_path(gloves_id):
         'glove_sporty': "glove_sporty\\w_glove_sporty.gltf",
 
     }
-    return os.path.join(gloves_base_path, mapping.get(gloves_id, ""))
+    return game_assets.resolve(os.path.join(gloves_base_path, mapping.get(gloves_id, "")), 'world_glove', gloves_id)
 
 class AM_OT_GLOVE_Select(bpy.types.Operator):
     bl_idname = "am.gloves_select"
@@ -1118,6 +1133,7 @@ class AM_OT_GLOVE_Select(bpy.types.Operator):
         wm = context.window_manager
         return wm.invoke_props_dialog(self)
 
+    @game_assets.deferred
     def execute(self, context):
         gloves_id = context.scene.gloves_enum
         file_path = get_gloves_file_path(gloves_id)
@@ -1174,11 +1190,9 @@ class AM_OT_GLOVE_Select(bpy.types.Operator):
                 bpy.data.collections.remove(temp_collection)       
             return {'FINISHED'}
 
-        else:
-            self.report({'WARNING'}, "File path for selected gloves not found.")
-            return {'CANCELLED'}
-    
-################################################################################################################################################################################################################################   
+        return {'FINISHED'}
+
+################################################################################################################################################################################################################################
 ################################################################################################################################################################################################################################
 #WIPE THE SCENE
 ################################################################################################################################################################################################################################       
@@ -1272,7 +1286,7 @@ def update_weapon_search(self, context):
     if filtered_items and context.scene.weapon_enum not in {i[0] for i in filtered_items}:
         context.scene.weapon_enum = filtered_items[0][0]
 
-bpy.types.Scene.weapon_search_term = bpy.props.StringProperty(
+_equipment_props["weapon_search_term"] = bpy.props.StringProperty(
     name="",
     description="Search for a weapon by name",
     default="",
@@ -1282,7 +1296,7 @@ bpy.types.Scene.weapon_search_term = bpy.props.StringProperty(
 def update_weapon(self, context):
     print("Selected weapon:", self.weapon_enum)
 
-bpy.types.Scene.weapon_enum = bpy.props.EnumProperty(
+_equipment_props["weapon_enum"] = bpy.props.EnumProperty(
     items=weapon_enum_items,
     name="Weapons",
     description="Choose a weapon",
@@ -1297,7 +1311,7 @@ def update_weapon_hands(self, context):
         print("CS2 Asset Manager: hands:", exc)
 
 
-bpy.types.Scene.cs2_weapon_hands = bpy.props.EnumProperty(
+_equipment_props["cs2_weapon_hands"] = bpy.props.EnumProperty(
     name="Hands",
     items=[('TWO', "Two Hands", "Left hand on the game grip of the weapon, it follows the weapon", 'HAND', 0),
            ('ONE', "One Hand", "Only the right hand holds the weapon, the left hand stays free", 'VIEW_PAN', 1)],
@@ -1305,15 +1319,15 @@ bpy.types.Scene.cs2_weapon_hands = bpy.props.EnumProperty(
     description="How the character holds a weapon: new imports and Weapon In Hands use it; "
                 "switching it changes the weapon of the selected character",
     update=update_weapon_hands)
-bpy.types.Scene.cs2_item_tab = bpy.props.EnumProperty(
+_equipment_props["cs2_item_tab"] = bpy.props.EnumProperty(
     name="Equipment",
-    items=[('WEAPON', "Weapons", "Guns", 'FAKE_USER_OFF', 0),
-           ('KNIFE', "Knives", "Knives", 'SCULPTMODE_HLT', 1),
-           ('GLOVE', "Gloves", "Gloves", 'VIEW_PAN', 2)],
+    items=[('WEAPON', "Weapons", "Guns", 0),
+           ('KNIFE', "Knives", "Knives", 1),
+           ('GLOVE', "Gloves", "Gloves", 2)],
     default='WEAPON')
 
 
-def get_weapon_file_path(weapon_id):
+def get_weapon_file_path(weapon_id, *, source=None):
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
     weapons_base_path = addon_prefs.weapons_base_path 
     mapping = {
@@ -1352,7 +1366,7 @@ def get_weapon_file_path(weapon_id):
         'sh5': "sawedoff\\weapon_shot_sawedoff.gltf",
         'sh6': "xm1014\\weapon_shot_xm1014.gltf"
     }
-    return os.path.join(weapons_base_path, mapping.get(weapon_id, ""))
+    return game_assets.resolve(os.path.join(weapons_base_path, mapping.get(weapon_id, "")), 'weapon', weapon_id, source=source)
 
 
 def remember_character(context):
@@ -1429,6 +1443,10 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
             self.layout.prop(self, "attach_to_character")
 
     def invoke(self, context, event):
+        self.character = remember_character(context)
+        return context.window_manager.invoke_props_dialog(self)
+
+    def _import(self, context):
         weapon_id = context.scene.weapon_enum
         file_path = get_weapon_file_path(weapon_id)
         if file_path:
@@ -1445,10 +1463,9 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
 
             bpy.ops.object.select_all(action='DESELECT')
             
-            return context.window_manager.invoke_props_dialog(self)
+            return temp_collection
         else:
-            self.report({'WARNING'}, "File path for selected weapon not found.")
-            return {'CANCELLED'}
+            raise ValueError("File path for selected weapon not found.")
 
     def remove_weapons_animations(self, context):
        for action in list(bpy.data.actions):
@@ -1456,8 +1473,9 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
              bpy.data.actions.remove(action)
              
 
+    @game_assets.deferred
     def execute(self, context):
-        temp_collection = bpy.data.collections.get("temp_weapon")
+        temp_collection = self._import(context)
         if temp_collection:
             if self.remove_csgo_mesh:
                 self.remove_meshes(context, temp_collection, ("_legacy","_lega",".bod"))
@@ -1469,7 +1487,7 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
                 self.remove_weapons_animations(context)
 
             imported = [obj.name for obj in temp_collection.objects]
-            for obj in temp_collection.objects:
+            for obj in list(temp_collection.objects):
                 temp_collection.objects.unlink(obj)
                 context.scene.collection.objects.link(obj)
             bpy.data.collections.remove(temp_collection)
@@ -1536,14 +1554,14 @@ knife_items = [('knife_bayonet',"Bayonet Knife",""),
 def update_knife(self, context):
     print("Selected knife:", self.knife_enum)
 
-bpy.types.Scene.knife_enum = bpy.props.EnumProperty(
+_equipment_props["knife_enum"] = bpy.props.EnumProperty(
     name="knife",
     description="Choose a knife",
     items=lambda self, context: picture_items("knives", knife_items),
     update=update_knife
 )
 
-def get_knife_file_path(knife_id):
+def get_knife_file_path(knife_id, *, source=None):
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
     knife_base_path = addon_prefs.knife_base_path
 
@@ -1571,7 +1589,7 @@ def get_knife_file_path(knife_id):
         'knife_talon': "knife_talon\\weapon_knife_talon.gltf",
         'knife_ursus': "knife_ursus\\weapon_knife_ursus.gltf"
     }
-    return os.path.join(knife_base_path, mapping.get(knife_id, ""))
+    return game_assets.resolve(os.path.join(knife_base_path, mapping.get(knife_id, "")), 'knife', knife_id, source=source)
 
 
 class AM_OT_knifeSelect(bpy.types.Operator):
@@ -1609,6 +1627,10 @@ class AM_OT_knifeSelect(bpy.types.Operator):
             self.layout.prop(self, "attach_to_character")
 
     def invoke(self, context, event):
+        self.character = remember_character(context)
+        return context.window_manager.invoke_props_dialog(self)
+
+    def _import(self, context):
         knife_id = context.scene.knife_enum
         file_path = get_knife_file_path(knife_id)
         if file_path:
@@ -1625,10 +1647,9 @@ class AM_OT_knifeSelect(bpy.types.Operator):
             
             bpy.ops.object.select_all(action='DESELECT')
             
-            return context.window_manager.invoke_props_dialog(self, width=200)
+            return temp_collection
         else:
-            self.report({'WARNING'}, "File path for selected knife not found.")
-            return {'CANCELLED'}
+            raise ValueError("File path for selected knife not found.")
 
     def remove_knifes_animations(self, context):
        for action in list(bpy.data.actions):
@@ -1645,8 +1666,9 @@ class AM_OT_knifeSelect(bpy.types.Operator):
                     bpy.data.actions.remove(obj.animation_data.action, do_unlink=True)
                     obj.animation_data.action = None
 
+    @game_assets.deferred
     def execute(self, context):
-        temp_collection = bpy.data.collections.get("temp_knife")
+        temp_collection = self._import(context)
         if temp_collection:
             if self.remove_nla_and_keyframes:
                 self.clean_armature(context, temp_collection)
@@ -1654,7 +1676,7 @@ class AM_OT_knifeSelect(bpy.types.Operator):
                 self.remove_knifes_animations(context)
 
             imported = [obj.name for obj in temp_collection.objects]
-            for obj in temp_collection.objects:
+            for obj in list(temp_collection.objects):
                 temp_collection.objects.unlink(obj)
                 context.scene.collection.objects.link(obj)
             bpy.data.collections.remove(temp_collection)
@@ -1681,11 +1703,14 @@ def get_addon_path():
 
 def enum_previews_from_directory_items(self, context):
     """Dynamic EnumProperty callback."""
-    enum_items = []
     directory = os.path.join(get_addon_path(), "images")
+    prefs = get_addon_preferences()
+    game_only = prefs and (prefs.asset_source == 'GAME' or
+                           (prefs.asset_source == 'AUTO' and not prefs.agent_base_path))
 
     if directory in preview_collections:
-        return preview_collections[directory].my_previews
+        pcoll = preview_collections[directory]
+        return pcoll.game_previews if game_only else pcoll.my_previews
 
     pcoll = bpy.utils.previews.new()
     pcoll.my_previews_dir = directory
@@ -1699,7 +1724,8 @@ def enum_previews_from_directory_items(self, context):
                 pcoll.my_previews.append((name, name, "", thumb.icon_id, i))
 
     preview_collections[directory] = pcoll
-    return pcoll.my_previews
+    pcoll.game_previews = [entry for entry in pcoll.my_previews if not entry[0].startswith('tm_jumpsuit')]
+    return pcoll.game_previews if game_only else pcoll.my_previews
 
 class AM_OT_ImportAsset(bpy.types.Operator):
     """Import the selected asset."""
@@ -1707,6 +1733,7 @@ class AM_OT_ImportAsset(bpy.types.Operator):
     bl_label = "Import Selected Asset"
     bl_options = {'REGISTER', 'UNDO'}
 
+    @game_assets.deferred
     def execute(self, context):
         wm = context.window_manager
         selected_preview_name = wm.my_previews_enum
@@ -1721,6 +1748,7 @@ class AM_OT_ImportAsset(bpy.types.Operator):
             # The export has blank eyeballs; give every new agent CS2 eyes.
             armature = next((o for o in bpy.data.objects if o not in objects_before and o.type == 'ARMATURE'), None)
             if armature is not None:
+                armature["cs2_agent"] = agent_id
                 armature[IMPORT_MATRIX_KEY] = [v for row in armature.matrix_world for v in row]
                 setup_cs2_eyes(context, armature, wm.cs2_eye_color)
             move_to_cursor(context, [o for o in bpy.data.objects if o not in objects_before])
@@ -1867,6 +1895,7 @@ class OBJECT_OT_cs2_replace_agent(bpy.types.Operator):
     def poll(cls, context):
         return context.active_object is not None and owning_armature(context.active_object) is not None
 
+    @game_assets.deferred
     def execute(self, context):
         agent_id = context.window_manager.my_previews_enum.split('.')[0]
         active = context.active_object
@@ -1985,7 +2014,7 @@ def get_agent_file_path(agent_id):
         'T_PRO_VARJ': "tm_professional\\tm_professional_varj.glb",
 
     }
-    return os.path.join(agent_base_path, mapping.get(agent_id, ""))
+    return game_assets.resolve(os.path.join(agent_base_path, mapping.get(agent_id, "")), 'agent', agent_id)
 
 
 ################################################################################################################################################################################################################################       
@@ -2776,7 +2805,7 @@ def pose_library_dir():
     if prefs.pose_library_path:
         folder = bpy.path.abspath(prefs.pose_library_path)
     else:
-        folder = bpy.utils.user_resource('CONFIG', path="cs2_asset_manager/poses")
+        folder = bpy.utils.user_resource('CONFIG', path="cs2_asset_manager_v3/poses")
     os.makedirs(folder, exist_ok=True)
     return folder
 
@@ -3078,7 +3107,16 @@ EYE_DISTANCE = 0.07
 
 def eye_texture_path(variant):
     prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
-    return os.path.join(prefs.agent_base_path, "shared", "materials", "eyes", f"eyeball_{variant}_color.png")
+    path = os.path.join(prefs.agent_base_path, "shared", "materials", "eyes", f"eyeball_{variant}_color.png")
+    if prefs.asset_source == 'GAME' or (prefs.asset_source == 'AUTO' and not os.path.isfile(path)):
+        from . import cs2_skins
+        prefix = f'characters/models/shared/materials/eyes/eyeball_{variant}_color_'
+        try:
+            name = next((p for p in cs2_skins.pak().entries if p.startswith(prefix) and p.endswith('.vtex_c')), None)
+            return (cs2_skins.texture_file(name) if name else '') or ''
+        except (OSError, ValueError, KeyError, RuntimeError):
+            return ''
+    return path
 
 
 def agent_model_dir(armature):
@@ -3088,6 +3126,15 @@ def agent_model_dir(armature):
     if "models" not in parts or parts.index("models") + 1 >= len(parts):
         return None
     prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
+    if armature.name.startswith("agents/models/") and prefs.asset_source != 'LOCAL':
+        from . import cs2_skins
+        prefix = f'characters/models/{parts[parts.index("models") + 1]}/materials/'
+        try:
+            return [path for n in cs2_skins.pak().entries
+                    if n.startswith(prefix) and '_eyemask' in n and n.endswith('.vtex_c')
+                    and (path := cs2_skins.texture_file(n))]
+        except (OSError, RuntimeError, ValueError, KeyError):
+            return None
     folder = os.path.join(prefs.agent_base_path, parts[parts.index("models") + 1])
     return folder if os.path.isdir(folder) else None
 
@@ -3101,11 +3148,14 @@ def pick_eyemasks(mesh, to_armature, heads, unit, near_faces, model_dir):
     import numpy
     if model_dir is None:
         return {}
-    folder = os.path.join(model_dir, "materials")
-    try:
-        files = sorted(f for f in os.listdir(folder) if "_eyemask" in f.lower() and f.lower().endswith(".png"))
-    except OSError:
-        return {}
+    if isinstance(model_dir, list):
+        folder, files = "", model_dir
+    else:
+        folder = os.path.join(model_dir, "materials")
+        try:
+            files = sorted(f for f in os.listdir(folder) if "_eyemask" in f.lower() and f.lower().endswith(".png"))
+        except OSError:
+            return {}
     uv_layer = next((layer for layer in mesh.uv_layers if layer.active_render), None)
     if not files or uv_layer is None:
         return {}
@@ -3487,6 +3537,10 @@ def _update_assets_root(prefs, context):
 class MyAddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __name__  
 
+    asset_source: EnumProperty(name="Model source", items=game_assets.SOURCES,
+                               default='AUTO', update=game_assets.changed)
+    game_cache: StringProperty(name="Cache location", subtype='DIR_PATH',
+        description="Parent folder for CS2AssetManagerV3 (default: LocalAppData)")
     assets_root: bpy.props.StringProperty(
         name="Assets Folder", subtype='DIR_PATH',
         description="The folder with all the decompiled assets (agents, weapons, gloves, Black Ops 2 animations): "
@@ -3498,10 +3552,10 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
     agent_base_path: bpy.props.StringProperty(name="Decompiled Agents Path", subtype='DIR_PATH')
     pose_library_path: bpy.props.StringProperty(
         name="Pose Library Path", subtype='DIR_PATH',
-        description="Folder with saved poses (empty: config/cs2_asset_manager/poses of this Blender)")
+        description="Folder with saved poses (empty: config/cs2_asset_manager_v3/poses of this Blender)")
     cs2_game_path: bpy.props.StringProperty(
         name="CS2 Game Folder (game/csgo)", subtype='DIR_PATH',
-        description="Folder with pak01_dir.vpk, for the animation library and weapon grips (empty: found through Steam)")
+        description="Folder with pak01_dir.vpk (empty: found through Steam)", update=game_assets.changed)
     cod_anims_path: bpy.props.StringProperty(
         name="Black Ops 2 Animations (xanims)", subtype='DIR_PATH',
         description="Folder with the .cast animations exported by Greyhound (empty: no Black Ops 2 section)")
@@ -3511,20 +3565,21 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
     
     def draw(self, context):
         layout = self.layout
-        box = layout.box()
-        box.label(text="Pick the folder that holds all the assets, the paths are found by themselves:", icon='VIEWZOOM')
-        row = box.row(align=True)
-        row.prop(self, "assets_root")
-        row.operator("myaddon.detect_paths", text="", icon='FILE_REFRESH')
-        if _path_report:
-            box.label(text=_path_report)
-        layout.label(text="Set base paths for the addon:")
-        layout.prop(self, "gloves_base_path")
-        layout.prop(self, "weapons_base_path")
-        layout.prop(self, "knife_base_path")
-        layout.prop(self, "agent_base_path")
-        layout.prop(self, "pose_library_path")
+        layout.row(align=True).prop(self, "asset_source", expand=True)
         layout.prop(self, "cs2_game_path")
+        if self.asset_source != 'LOCAL':
+            game = game_assets.archive()
+            layout.label(text=game or "Select the CS2 game/csgo folder", icon='CHECKMARK' if game else 'ERROR')
+            layout.prop(self, "game_cache")
+        if self.asset_source != 'GAME':
+            row = layout.row(align=True)
+            row.prop(self, "assets_root")
+            row.operator("myaddon.detect_paths", text="", icon='FILE_REFRESH')
+            if _path_report:
+                layout.label(text=_path_report)
+            for prop in PATH_KEYS[:4]:
+                layout.prop(self, prop)
+        layout.prop(self, "pose_library_path")
         layout.prop(self, "cod_anims_path")
         layout.prop(self, "mw2_anims_path")
         
@@ -3599,7 +3654,7 @@ def apply_detected_paths(prefs, root, report=False):
     if found:
         save_preferences()
         if "gloves_base_path" in found:
-            cs2_viewmodel._sleeve_items[:] = cs2_viewmodel._sleeves()
+            cs2_viewmodel.refresh_sleeves()
     return found
 
 
@@ -3607,7 +3662,7 @@ def install_shipped_data(folder):
     """Animation previews and poses that come with the game data pack go where this Blender
     keeps its own; files already there are left alone."""
     import shutil
-    config = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager")
+    config = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3")
     for sub in ("anim_previews", "poses"):
         src = os.path.join(folder, sub)
         if not os.path.isdir(src):
@@ -3635,10 +3690,9 @@ def paths_missing(prefs):
 def auto_detect_paths():
     """At start-up: when a path is not there (another PC), look in the assets folder and next to the add-on."""
     prefs = get_addon_preferences()
-    if prefs is None or not paths_missing(prefs):
+    if prefs is None or prefs.asset_source == 'GAME' or not paths_missing(prefs):
         return None
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates = [prefs.assets_root] + [os.path.dirname(here), os.path.dirname(os.path.dirname(here))]
+    candidates = [prefs.assets_root]
     for root in candidates:
         if root and os.path.isdir(bpy.path.abspath(root)) and apply_detected_paths(prefs, root):
             if not paths_missing(prefs):
@@ -3683,6 +3737,8 @@ def save_preferences():
     prefs = get_addon_preferences()
     if prefs:
         prefs_dict = {
+            "asset_source": prefs.asset_source,
+            "game_cache": prefs.game_cache,
             "assets_root": prefs.assets_root,
             "gloves_base_path": prefs.gloves_base_path,
             "weapons_base_path": prefs.weapons_base_path,
@@ -3708,6 +3764,8 @@ def load_preferences():
             global _loading_prefs
             _loading_prefs = True
             try:
+                addon_prefs.asset_source = prefs_dict.get("asset_source", addon_prefs.asset_source)
+                addon_prefs.game_cache = prefs_dict.get("game_cache", addon_prefs.game_cache)
                 addon_prefs.assets_root = prefs_dict.get("assets_root", addon_prefs.assets_root)
             finally:
                 _loading_prefs = False
@@ -3725,8 +3783,16 @@ def load_preferences():
 ################################################################################################################
 
 def register():
-    if getattr(sys.modules.get("CS2_ASSET_MANAGER_FULL"), "__addon_enabled__", False):
-        raise RuntimeError("Disable CS2 ASSET MANAGER AND UTILITY (v1) before enabling V2.")
+    if any(getattr(sys.modules.get(m), "__addon_enabled__", False) for m in
+           ("CS2_ASSET_MANAGER_FULL", "CS2_ASSET_MANAGER_FULL_V2")):
+        raise RuntimeError("Disable CS2 Asset Manager V1/V2 before enabling V3.")
+    game_assets.bind_operators(sys.modules[__name__], cs2_viewmodel, cs2_viewmodel.gloves)
+    _prior_equipment.clear()
+    for name, prop in _equipment_props.items():
+        old = vars(bpy.types.Scene).get(name)
+        if old is not None:
+            _prior_equipment[name] = old
+        setattr(bpy.types.Scene, name, prop)
     from bpy.types import WindowManager
     from bpy.props import EnumProperty
 
@@ -3794,9 +3860,17 @@ def register():
 def unregister():
     from bpy.types import WindowManager
 
+    if bpy.app.timers.is_registered(auto_detect_paths):
+        bpy.app.timers.unregister(auto_detect_paths)
+    game_assets.shutdown()
     cs2_viewmodel.unregister()
     cs2_face.unregister()
     cs2_anim.unregister()
+    for name in _equipment_props:
+        delattr(bpy.types.Scene, name)
+        if name in _prior_equipment:
+            setattr(bpy.types.Scene, name, _prior_equipment[name])
+    _prior_equipment.clear()
     del WindowManager.my_previews_enum
     pcoll = preview_collections.pop("cs2_items", None)
     if pcoll is not None:

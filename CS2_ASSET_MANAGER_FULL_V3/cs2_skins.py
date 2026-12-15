@@ -54,7 +54,7 @@ def wear_name(w):
 
 
 def cache_dir(*sub):
-    path = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager", "skins", *sub)
+    path = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3", "skins", *sub)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -187,7 +187,7 @@ def catalog():
 def model_key_of(obj):
     """'ak47' / 'knife_karambit' of an imported weapon: from its stored model path, else from the
     object name the glTF importer gives every part (weapons/models/ak47/weapon_rif_ak47.vmdl_c...)."""
-    for path in (obj.get(anim.MODEL_PATH_KEY) or "", obj.get(MODEL_KEY) or "", obj.name):
+    for path in (obj.get('cs2_game_resource') or "", obj.get(anim.MODEL_PATH_KEY) or "", obj.get(MODEL_KEY) or "", obj.name):
         path = path.replace('\\', '/').lower()
         if 'weapons/models/' in path:
             return os.path.dirname(path.split('weapons/models/', 1)[1])
@@ -250,7 +250,8 @@ def _vtex_top_mip(b):
 def texture_file(path):
     """A game texture as a file Blender opens (cached): .dds for BC formats, .png otherwise."""
     name = path if path.endswith('_c') else path + '_c'
-    key = hashlib.md5(name.encode()).hexdigest()[:16]
+    from .game_assets import revision
+    key = hashlib.md5((revision(anim.game_vpk_path()) + name).encode()).hexdigest()[:16]
     folder = cache_dir("textures")
     for ext in ('.dds', '.png'):
         out = os.path.join(folder, key + ext)

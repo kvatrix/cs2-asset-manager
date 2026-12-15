@@ -1,17 +1,29 @@
-# CS2 Asset Manager для Blender
+# CS2 Asset Manager V3
 
-Импорт моделей CS2, анимация от первого лица, лицевой риг и эффекты выстрелов в Blender 5.0 (Windows x64).
+Модели и анимации из установленной CS2 или локальной библиотеки в Blender 5.0 (Windows x64).
 
 ## Установка
 
-1. Скачай **CS2_Asset_Manager_2.9.0_Windows_x64.zip** из [последнего релиза](../../releases/latest). Установочный архив отличается от `Code → Download ZIP`.
-2. Отключи старую версию V1, если она установлена. В Blender открой **Edit → Preferences → Add-ons → Install from Disk** и выбери архив без распаковки.
-3. Включи **CS2 Asset Manager V2 – Viewmodel & Face Rig**. В настройках укажи **Assets Folder**, проверь найденные каталоги и нажми **Save Preferences**.
-4. В 3D Viewport нажми **N → CS2 Asset Manager**.
+1. Скачай [CS2_Asset_Manager_3.0.0_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.0.0/CS2_Asset_Manager_3.0.0_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
+3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
+4. В 3D Viewport открой **N → CS2 Asset Manager** и выбери источник.
 
-## Библиотека
+| Источник | Откуда загружаются модели |
+|---|---|
+| **Auto** | Сначала локальная папка, затем CS2. Для Viewmodel выбирается целиком совместимый комплект. |
+| **Game** | Установленная CS2. Запускать игру и распаковывать архивы вручную не нужно. |
+| **Local** | Только локальные glTF и GLB, как в V2. |
 
-Архив содержит аддон, риг, миниатюры и два собранных модуля Rust. Модели glTF с их `.bin` и текстурами, игровые данные и `CS2_MultiRig_V2.blend` подключаются отдельно. Сохраняй структуру каталогов и относительные пути текстур.
+Аддон ищет CS2 в библиотеках Steam. Если поиск не сработал, укажи папку `game/csgo` с `pak01_dir.vpk` в **CS2 Game Folder**. Для сохранения путей нажми **Save Preferences**.
+
+При первом импорте конвертер готовит выбранную модель и текстуры в фоне. **Esc** отменяет добавление в сцену. Завершение импорта выполняется в Blender. Повторный импорт читает готовые объекты из `%LOCALAPPDATA%\CS2AssetManagerV3`. В настройках можно выбрать другую родительскую папку кэша. После обновления игры модели пересобираются по запросу.
+
+Текстуры связаны с файлами кэша. Перед переносом сцены или удалением кэша выбери **File → External Data → Pack Resources** и сохрани `.blend`.
+
+## Локальная библиотека
+
+Для старого набора укажи **Assets Folder** и проверь найденные пути. Три варианта Jumpsuit, рукава Heavy/Jumpsuit, кисти без перчаток и специальные материалы MultiRig требуют локальных файлов. В Game доступны 12 вариантов перчаток и 9 комплектов рукавов. Для материалов MultiRig переключись на Auto или Local.
 
 Пример расположения файлов под **Assets Folder**:
 
@@ -30,7 +42,7 @@ no anims/
     T/Sleeves/
 ```
 
-Для скинов перчаток нужна библиотека MultiRig с её текстурами. Для функций, читающих данные CS2, укажи в **CS2 Game Folder** каталог `game/csgo` с `pak01_dir.vpk`, если Steam не найден автоматически.
+Для функций, читающих игровые данные (каталог скинов, библиотека анимаций), нужен доступ к соответствующим VPK независимо от источника моделей.
 
 ## Работа в сцене
 
@@ -38,20 +50,22 @@ no anims/
 - **Hands** — выбор перчаток и рукавов по миниатюрам, износ, сид рисунка, раздельная видимость рук. Используй **Material Preview** для просмотра многослойных материалов.
 - **Animations** — последовательность клипов на NLA-дорожке `VM • Timeline`. **Timing** меняет начало и длительность выбранного клипа.
 - **Shot FX** — монтаж эффектов по кадрам, выбор места эффекта в 3D-виде и настройка частиц.
-- **Face Rig** — [инструкция на русском](CS2_ASSET_MANAGER_FULL_V2/FACE_RIG_RU.md).
+- **Face Rig** — [инструкция на русском](CS2_ASSET_MANAGER_FULL_V3/FACE_RIG_RU.md).
 
 ## Сборка из исходников
 
-Для обычной установки Rust не нужен. Для пересборки нативных модулей используй Rust stable x86_64-pc-windows-msvc и инструменты сборки MSVC. Закрой Blender перед заменой DLL.
+Для обычной установки Rust не нужен. В Git-копии ветки `v3` выполни `.\build.ps1` из PowerShell с Git, Rust stable x86_64-pc-windows-msvc и MSVC. Скрипт собирает обработчик, проверяет SHA-256 архива [Source 2 Viewer CLI 21.2](https://github.com/ValveResourceFormat/ValveResourceFormat/releases/tag/21.2) и создаёт установочный ZIP в `dist`. Для локального архива: `.\build.ps1 -CliArchive C:\Downloads\cli-windows-x64.zip`.
+
+Для отдельной пересборки DLL закрой Blender и выполни:
 
 ```powershell
-cd CS2_ASSET_MANAGER_FULL_V2
+cd CS2_ASSET_MANAGER_FULL_V3
 rustc --edition 2021 --crate-type cdylib -O -C panic=abort vm_motion.rs -o vm_motion.dll
 rustc --edition 2021 --crate-type cdylib -O -C panic=abort vm_fx.rs -o vm_fx.dll
 ```
 
-Из корня репозитория создай ZIP зафиксированной версии командой `git archive --format=zip -o CS2_Asset_Manager_2.9.0_Windows_x64.zip HEAD CS2_ASSET_MANAGER_FULL_V2`. Внутри архива должна быть одна папка `CS2_ASSET_MANAGER_FULL_V2` с `__init__.py`.
-
 ## Сторонние проекты и ссылки
+
+Экспорт игровых моделей — [ValveResourceFormat / Source 2 Viewer](https://s2v.app/). [Лицензия MIT](CS2_ASSET_MANAGER_FULL_V3/tools/VRF-LICENSE.txt) и [сторонние компоненты](CS2_ASSET_MANAGER_FULL_V3/tools/THIRD_PARTY_NOTICES.txt).
 
 Ссылки из панели Credits: [CS2 Stickers](https://github.com/KeisariKine/cs2-stickers-blender), [Blender CSGO Rigger](https://github.com/mpsterprod/Blender-CSGO-Rigger), [SaturnHitting](https://twitter.com/SaturnHitting).

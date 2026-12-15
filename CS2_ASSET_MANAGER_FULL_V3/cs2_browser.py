@@ -62,7 +62,7 @@ COL_BAD = (0.86, 0.30, 0.28, 1.0)
 
 
 def preview_dir():
-    path = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager", "anim_previews", PREVIEW_VERSION)
+    path = os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3", "anim_previews", PREVIEW_VERSION)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -146,7 +146,7 @@ def shipped_index():
 
 
 def user_index():
-    return os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager", "blend_index.json")
+    return os.path.join(bpy.utils.user_resource('CONFIG'), "cs2_asset_manager_v3", "blend_index.json")
 
 
 def blend_index():
@@ -1163,10 +1163,11 @@ def _apply_pending():
         with bpy.context.temp_override(window=win, area=area, region=region):
             try:
                 if b.skin_class == SLEEVES:
-                    bpy.ops.cs2_vm.sleeves('EXEC_DEFAULT', key=family)
+                    result = bpy.ops.cs2_vm.sleeves('EXEC_DEFAULT', key=family)
                 else:
-                    bpy.ops.cs2_vm.select_gloves('EXEC_DEFAULT', glove_id=family, skin=name)
-                b.message = next((e[1] for e in b.skin_entries if e[0] == path), name)
+                    result = bpy.ops.cs2_vm.select_gloves('EXEC_DEFAULT', glove_id=family, skin=name)
+                b.message = ("Preparing model…" if 'RUNNING_MODAL' in result else
+                             next((e[1] for e in b.skin_entries if e[0] == path), name))
             except RuntimeError as exc:
                 b.message = str(exc).splitlines()[-1]
         for a in win.screen.areas:

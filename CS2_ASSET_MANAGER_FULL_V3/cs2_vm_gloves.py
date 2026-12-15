@@ -1,11 +1,11 @@
-"""Local MultiRig finishes for the glove slots of an imported viewmodel."""
+"""Viewmodel gloves and optional local MultiRig finishes."""
 from pathlib import Path
 import re
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
-from . import cs2_anim, cs2_skins
+from . import cs2_anim, cs2_skins, game_assets
 
 
 _LIBRARY = "CS2_MultiRig_V2.blend"
@@ -30,6 +30,15 @@ def _library():
         if path.is_file():
             return str(path)
     raise ValueError(f"Check the gloves path: {_LIBRARY} not found")
+
+
+def finish_library():
+    if game_assets.mode() == 'GAME':
+        return None
+    try:
+        return _library()
+    except ValueError:
+        return None
 
 
 def _compatible(glove_id, name):
@@ -62,9 +71,15 @@ def _label(family, name):
 def gallery():
     """Only read the library directory here; load shaders on selection."""
     entries, icons = [], {}
-    with bpy.data.libraries.load(_library()) as (src, _):
-        names = sorted(src.materials)
+    names = []
+    library = finish_library()
+    if library:
+        with bpy.data.libraries.load(library) as (src, _):
+            names = sorted(src.materials)
     for family in [*_FAMILIES, *_HARD_KNUCKLE, *_PLAIN]:
+        if family == 'bare_arms' and (game_assets.mode() == 'GAME' or not (
+                Path(bpy.path.abspath(cs2_anim.prefs().gloves_base_path)) / 'bare_arms' / 'v_bare_arms.gltf').is_file()):
+            continue
         finishes = [n for n in names if _compatible(family, n)] if family in _FAMILIES else []
         for name in ['', *finishes]:
             key = family + ':' + name
@@ -76,11 +91,17 @@ def gallery():
     return entries, icons
 
 
+def _selected_finish(vm, mesh):
+    if mesh:
+        return mesh.cs2_vm_glove_skin
+    return '' if game_assets.mode() == 'GAME' else vm.glove_finish
+
+
 def current_key(vm):
     from . import cs2_viewmodel as view
     mesh = view._hands(vm)
     family = view._glove_id(mesh) if mesh else vm.gloves
-    name = mesh.cs2_vm_glove_skin if mesh else vm.glove_finish
+    name = _selected_finish(vm, mesh)
     if name in _HARD_KNUCKLE:
         family, name = name, ''
     return family + ':' + name
@@ -89,7 +110,10 @@ def current_key(vm):
 def _material(glove_id, name):
     if not _compatible(glove_id, name):
         raise ValueError("Select a skin for the current gloves")
-    with bpy.data.libraries.load(_library(), link=False, reuse_local_id=True) as (src, dst):
+    library = finish_library()
+    if not library:
+        raise ValueError("Choose default gloves or use a local MultiRig library in Local or Auto mode")
+    with bpy.data.libraries.load(library, link=False, reuse_local_id=True) as (src, dst):
         if name not in src.materials:
             raise ValueError(f"Skin missing from {_LIBRARY}: {name}")
         dst.materials = [name]
@@ -291,6 +315,7 @@ class CS2VM_OT_select_gloves(bpy.types.Operator):
     glove_id: StringProperty(options={'SKIP_SAVE'})
     skin: StringProperty(options={'SKIP_SAVE'})
 
+    @game_assets.deferred
     def execute(self, context):
         from . import cs2_viewmodel as view
         vm = context.scene.cs2_vm
@@ -299,12 +324,16 @@ class CS2VM_OT_select_gloves(bpy.types.Operator):
         try:
             if family not in {*_PLAIN, *_HARD_KNUCKLE, *_FAMILIES} or (name and not _compatible(family, name)):
                 raise ValueError("Select a compatible glove finish")
+            if name and not finish_library():
+                raise ValueError("Reopen Gloves to choose an available finish")
             if mesh:
                 if view._glove_id(mesh) != family:
                     view.replace_gloves(context, vm, mesh, family, name)
                 elif name != mesh.cs2_vm_glove_skin:
                     apply(mesh, family, name)
             vm.gloves, vm.glove_finish = family, name
+        except game_assets.Pending:
+            raise
         except (OSError, RuntimeError, ValueError) as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
@@ -328,7 +357,7 @@ class CS2VM_OT_choose_glove_skin(bpy.types.Operator):
 
 def draw(layout, context, mesh, glove_id):
     row = layout.row(align=True)
-    name = mesh.cs2_vm_glove_skin if mesh else context.scene.cs2_vm.glove_finish
+    name = _selected_finish(context.scene.cs2_vm, mesh)
     row.operator(CS2VM_OT_choose_glove_skin.bl_idname,
                  text=f"Gloves: {_label(glove_id, name)}", icon='FILE_IMAGE')
     if name and mesh:
