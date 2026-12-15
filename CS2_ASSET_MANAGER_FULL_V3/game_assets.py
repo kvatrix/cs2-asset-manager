@@ -223,7 +223,8 @@ def resolve(local_path, kind, key, *, source=None):
         _find.cache_clear()
         raise ValueError('CS2 not found. Set CS2 Game Folder or choose Local.')
     resource = _resource(local, kind, key)
-    identity = f'VRF21.2:5:{revision(vpk)}:{kind}:{key}:{resource}'
+    schema = 6 if kind == 'agent' else 5
+    identity = f'VRF21.2:{schema}:{revision(vpk)}:{kind}:{key}:{resource}'
     folder = cache_dir() / 'models' / hashlib.sha256(identity.encode()).hexdigest()[:24]
     result = folder / local.with_suffix('.gltf').name
     job = _jobs.get(folder)

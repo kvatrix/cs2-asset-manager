@@ -1,4 +1,5 @@
 //! One cold import per process. Blender only sees completely published directories.
+mod agent;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 #[cfg(windows)]
@@ -198,6 +199,9 @@ fn run() -> Result<()> {
     if kind == "agent" || kind == "world_glove" {
         let mut bytes = fs::read(&buf)?;
         source_basis(&mut doc, &mut bytes)?;
+        if kind == "agent" {
+            agent::rebind(&mut doc, &mut bytes)?;
+        }
         fs::write(&buf, bytes)?;
     }
     doc["nodes"][0]["name"] = json!(source);

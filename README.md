@@ -4,7 +4,7 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.0.0_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.0.0/CS2_Asset_Manager_3.0.0_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.0.1_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.0.1/CS2_Asset_Manager_3.0.1_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager** и выбери источник.
@@ -16,6 +16,8 @@
 | **Local** | Только локальные glTF и GLB, как в V2. |
 
 Аддон ищет CS2 в библиотеках Steam. Если поиск не сработал, укажи папку `game/csgo` с `pak01_dir.vpk` в **CS2 Game Folder**. Для сохранения путей нажми **Save Preferences**.
+
+**Переход с 3.0.0.** Кэш агентов обновляется автоматически. Если в сохранённой сцене агент из Game растянулся после Complete IK RIG, в **Object Mode** выдели `IK_CONTROLLER_CS2` и нажми **Armature Operators → Fix Scaling (rigs made before)**. Нужен доступ к установленной CS2. Для старого скелета с изменёнными костями или нестандартными единицами импортируй агента заново.
 
 При первом импорте конвертер готовит выбранную модель и текстуры в фоне. **Esc** отменяет добавление в сцену. Завершение импорта выполняется в Blender. Повторный импорт читает готовые объекты из `%LOCALAPPDATA%\CS2AssetManagerV3`. В настройках можно выбрать другую родительскую папку кэша. После обновления игры модели пересобираются по запросу.
 

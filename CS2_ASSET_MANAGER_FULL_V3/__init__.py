@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 0, 0),
+    "version": (3, 0, 1),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -36,7 +36,7 @@ ADDON_NAME = __name__.partition('.')[0]
 #BLENDER 5.0 COMPATIBILITY
 ################################################################################################################
 
-def import_gltf(filepath, *, bone_heuristic='TEMPERANCE'):
+def import_gltf(filepath, *, bone_heuristic='TEMPERANCE', agent=False):
     """glTF import that gives the same result as the Blender 3.3 importer did.
 
     - 3.3 used the TEMPERANCE bone heuristic by default, 5.0 defaults to BLENDER
@@ -54,7 +54,7 @@ def import_gltf(filepath, *, bone_heuristic='TEMPERANCE'):
     previous = view_layer.active_layer_collection
     view_layer.active_layer_collection = view_layer.layer_collection
     materials_before = set(bpy.data.materials)
-    objects_before = set(bpy.data.objects) if game else None
+    objects_before = set(bpy.data.objects) if game or agent else None
     try:
         result = bpy.ops.import_scene.gltf(filepath=filepath, bone_heuristic=bone_heuristic,
                                            import_pack_images=not game, disable_bone_shape=True)
@@ -64,6 +64,21 @@ def import_gltf(filepath, *, bone_heuristic='TEMPERANCE'):
         raise
     finally:
         view_layer.active_layer_collection = previous
+    if agent and 'FINISHED' in result:
+        # glTF bakes scene units into bone and vertex coordinates. Keep the
+        # IK bind in inches and put the scene unit factor on the root only.
+        unit = bpy.context.scene.unit_settings.scale_length
+        if unit != 1.0:
+            scale = Matrix.Scale(unit, 4)
+            for obj in set(bpy.data.objects) - objects_before:
+                if obj.type == 'ARMATURE':
+                    obj.data.transform(scale)
+                    obj.scale /= unit
+                    for bone in obj.pose.bones:
+                        bone.location *= unit
+                elif obj.type == 'MESH':
+                    obj.data.transform(scale, shape_keys=True)
+            view_layer.update()
     fix_cs2_materials(set(bpy.data.materials) - materials_before)
     if game and 'FINISHED' in result:
         game_assets.store_import(filepath, bone_heuristic, set(bpy.data.objects) - objects_before)
@@ -876,6 +891,7 @@ def append_armature_from_blend(file_path, object_name, link=False):
     for obj in data_to.objects:
         if bpy.context.scene.collection.objects.get(obj.name) is None:
             bpy.context.collection.objects.link(obj)
+        return obj
 
 def apply_constraints_from_file(file_path, source_armature_name, target_armature_name):
     print(f"Applying constraints from {file_path} to '{source_armature_name}' from '{target_armature_name}'")
@@ -908,22 +924,61 @@ def apply_constraints_from_file(file_path, source_armature_name, target_armature
 
 
 
+def repair_game_bind(context, skeleton):
+    """Upgrade an unmodified 3.0.0 Game deform skeleton, keeping its object,
+    constraints, rig, meshes, materials and animation in the scene."""
+    bones = skeleton.data.bones
+    pelvis = bones.get("pelvis")
+    agent = skeleton.get("cs2_agent")
+    if not (agent and pelvis and pelvis.parent and pelvis.parent.name == "root_motion"
+            and "wpnpivot" in bones and "chesthier_offset" not in bones):
+        return False
+    if context.mode != 'OBJECT':
+        raise ValueError("Switch to Object Mode to update the Game skeleton")
+    if abs(pelvis.head_local.y + 42.8248) > 0.01:
+        raise ValueError("This older skeleton has custom units. Reimport the agent in Game mode.")
+    path = get_agent_file_path(agent, source='GAME')
+    selected, active = list(context.selected_objects), context.view_layer.objects.active
+    pools = (bpy.data.objects, bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images)
+    before = [set(pool) for pool in pools]
+    keep = None
+    try:
+        import_gltf(path, agent=True)
+        new = next((o for o in set(bpy.data.objects) - before[0] if o.type == 'ARMATURE'), None)
+        if not new or new.data.bones["pelvis"].parent or set(bones.keys()) - set(new.data.bones.keys()):
+            raise ValueError("Non-standard skeleton. Reimport the agent to use the new bind pose.")
+        skeleton.data = new.data
+        keep = new.data
+    finally:
+        temporary = set().union(*(set(pool) - prev for pool, prev in zip(pools, before)))
+        temporary.discard(keep)
+        if temporary:
+            bpy.data.batch_remove(ids=temporary)
+        context.view_layer.update()
+        for obj in selected:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+    return True
+
+
 class OBJECT_OT_append_and_setup_constraints(bpy.types.Operator):
     bl_idname = "object.append_and_setup_constraints"
     bl_label = "Complete IK RIG"
+    bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
         return context.active_object is not None and context.active_object.type == 'ARMATURE'
 
+    @game_assets.deferred
     def execute(self, context):
+        repair_game_bind(context, context.active_object)
         source_armature_name = context.active_object.name
         addon_path = os.path.dirname(os.path.realpath(__file__))
         target_blend_file_path = os.path.join(addon_path, "target_armature.blend")
         bone_mapping_file_path = os.path.join(addon_path, "bone_mapping.txt")
     
-        append_armature_from_blend(target_blend_file_path, "Target")
-        target_armature = bpy.data.objects.get("Target")
+        target_armature = append_armature_from_blend(target_blend_file_path, "Target")
         if target_armature is None:
             self.report({'ERROR'}, "Failed to append 'Target' armature.")
             return {'CANCELLED'}
@@ -941,7 +996,7 @@ class OBJECT_OT_append_and_setup_constraints(bpy.types.Operator):
                 context.view_layer.update()
     
         # Setup constraints
-        apply_constraints_from_file(bone_mapping_file_path, source_armature_name, "Target")
+        apply_constraints_from_file(bone_mapping_file_path, source_armature_name, target_armature.name)
     
         # Hide the "Source" armature from the viewport
         source_armature = bpy.data.objects.get(source_armature_name)
@@ -1743,13 +1798,14 @@ class AM_OT_ImportAsset(bpy.types.Operator):
         if file_path:
             objects_before = set(bpy.data.objects)
             # bone_heuristic='TEMPERANCE' is passed inside import_gltf()
-            import_gltf(file_path)
+            import_gltf(file_path, agent=True)
             self.report({'INFO'}, f"Imported {agent_id}")
             # The export has blank eyeballs; give every new agent CS2 eyes.
             armature = next((o for o in bpy.data.objects if o not in objects_before and o.type == 'ARMATURE'), None)
             if armature is not None:
                 armature["cs2_agent"] = agent_id
-                armature[IMPORT_MATRIX_KEY] = [v for row in armature.matrix_world for v in row]
+                base = armature.matrix_world @ Matrix.Scale(context.scene.unit_settings.scale_length, 4)
+                armature[IMPORT_MATRIX_KEY] = [v for row in base for v in row]
                 setup_cs2_eyes(context, armature, wm.cs2_eye_color)
             move_to_cursor(context, [o for o in bpy.data.objects if o not in objects_before])
         else:
@@ -1787,7 +1843,7 @@ def replace_agent(context, obj, agent_id, keep_gloves=True):
         bpy.ops.object.mode_set(mode='OBJECT')
 
     before = set(bpy.data.objects)
-    import_gltf(file_path)
+    import_gltf(file_path, agent=True)
     new_objs = [o for o in bpy.data.objects if o not in before]
     new_names = [o.name for o in new_objs]
     new_arm = next((o for o in new_objs if o.type == 'ARMATURE'), None)
@@ -1915,7 +1971,7 @@ class OBJECT_OT_cs2_replace_agent(bpy.types.Operator):
         return {'FINISHED'} if count else {'CANCELLED'}
 
 
-def get_agent_file_path(agent_id):
+def get_agent_file_path(agent_id, *, source=None):
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
     agent_base_path = addon_prefs.agent_base_path
     mapping = {
@@ -2014,7 +2070,7 @@ def get_agent_file_path(agent_id):
         'T_PRO_VARJ': "tm_professional\\tm_professional_varj.glb",
 
     }
-    return game_assets.resolve(os.path.join(agent_base_path, mapping.get(agent_id, "")), 'agent', agent_id)
+    return game_assets.resolve(os.path.join(agent_base_path, mapping.get(agent_id, "")), 'agent', agent_id, source=source)
 
 
 ################################################################################################################################################################################################################################       
@@ -2698,9 +2754,11 @@ class OBJECT_OT_cs2_fix_rig_scale(bpy.types.Operator):
         rig, skeleton = cs2_anim.cached_armatures(context, context.active_object)
         return rig is not skeleton
 
+    @game_assets.deferred
     def execute(self, context):
         rig, skeleton = character_armatures(context, context.active_object)
-        if bind_skeleton_to_rig(skeleton, rig):
+        upgraded = repair_game_bind(context, skeleton)
+        if bind_skeleton_to_rig(skeleton, rig) or upgraded:
             self.report({'INFO'}, f"{rig.name} now scales the whole character.")
         else:
             self.report({'INFO'}, f"{rig.name} already scales correctly.")
