@@ -8,7 +8,6 @@ a sprite are skipped, so the job can be stopped and started again."""
 import os
 import sys
 import time
-import hashlib
 
 import bpy
 import addon_utils
@@ -16,30 +15,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 SIZE = 128
-COLS = 8
-MAX_FRAMES = 32
-PREVIEW_FPS = 10
 AGENT = "tm_phoenix.png"
-VERSION = "v1"
-
-
-def clip_key(path):
-    """Same as cs2_browser.clip_key (this script runs in its own Blender)."""
-    if path.lower().endswith(".cast"):
-        # BO2 and MW2 share clip names (pb_stand_alert): MW2 clips (cod_anim.MW2_FOLDER) get their own keys
-        folder = os.path.basename(os.path.dirname(path)).lower()
-        path = ("mw2:" if folder == "mw2_xanims" else "cast:") + os.path.basename(path).lower()
-    return hashlib.md5(path.encode('utf-8')).hexdigest()[:16]
-
-
-def existing(out_dir):
-    """{key: frame count} of the sprites in out_dir."""
-    done = {}
-    for name in os.listdir(out_dir):
-        parts = name.split('.')
-        if len(parts) == 3 and parts[2] == 'jpg' and parts[1].isdigit():
-            done[parts[0]] = int(parts[1])
-    return done
 
 
 def slim():
@@ -68,8 +44,32 @@ def main():
     # an hour (records 17.10)
     bpy.context.preferences.edit.undo_steps = 0
     mod = addon_utils.enable(os.path.basename(os.path.dirname(__file__)), default_set=True)
+    browser = mod.cs2_browser
+    COLS = browser.COLS
     A = mod.cs2_anim
     gd = A.gd
+    try:
+        vpk, _ = A.open_game()
+    except RuntimeError:
+        vpk = None
+    entries = A.all_library_entries(vpk)
+    if only:
+        entries = [e for e in entries if only in e[0]]
+    done = browser.available_previews(entries, out_dir)
+    todo = [e for e in entries if e[0] not in done]
+    if limit:
+        todo = todo[:limit]
+    total, completed = len(entries), len(done)
+    start = time.time()
+
+    def update_progress(pid):
+        with open(progress, "w", encoding="utf-8") as fh:
+            fh.write("%d %d %d %.0f\n" % (completed, total, pid, time.time() - start))
+
+    if not todo:
+        update_progress(0)
+        return
+    update_progress(os.getpid())
     C = bpy.context
     scene = C.scene
     for o in list(bpy.data.objects):
@@ -111,15 +111,6 @@ def main():
     view_dir = Vector((0.55, -1.0, 0.22)).normalized()          # agents face -Y
     cam.rotation_euler = (-view_dir).to_track_quat('-Z', 'Y').to_euler()
 
-    vpk, _ = A.open_game()
-    entries = A.all_library_entries(vpk)
-    if only:
-        entries = [e for e in entries if only in e[0]]
-    done = existing(out_dir)
-    todo = [e for e in entries if clip_key(e[0]) not in done]
-    if limit:
-        todo = todo[:limit]
-    total = len(entries)
     weapons = {}                  # skeleton name -> (object, frame matrix) or None
     weapons_root = ""
     prefs_file = os.path.join(os.path.dirname(mod.__file__), "addon_prefs.json")
@@ -185,7 +176,6 @@ def main():
 
     tail = Matrix.Translation((0, -skel.data.bones['hand_r'].length, 0))
     inv_c = corr['hand_r'].inverted()
-    start = time.time()
     for count, (path, display, category) in enumerate(todo):
         try:
             cp = A.load_clip_pose(vpk, path)
@@ -193,7 +183,7 @@ def main():
             print("skip", path, exc)
             continue
         names = A.agent_name_map(cp.skel, skel)
-        n = 1 if cp.frames <= 1 else max(2, min(MAX_FRAMES, int(round(cp.clip.duration * PREVIEW_FPS)) + 1))
+        n = 1 if cp.frames <= 1 else max(2, min(browser.MAX_FRAMES, round(cp.clip.duration * browser.PREVIEW_FPS) + 1))
         wname = weapon_for(cp)
         show_weapon(wname)
         order = A.depth_order(skel)          # bone references go stale when a weapon is imported
@@ -201,7 +191,7 @@ def main():
         cols = min(n, COLS)
         sprite = np.empty((rows * SIZE, cols * SIZE, 4), dtype=np.float32)
         sprite[:] = (0.21, 0.21, 0.22, 1.0)
-        key = clip_key(path)
+        key = browser.clip_key(path)
         for i in range(n):
             f = 0.0 if n == 1 else i * (cp.frames - 1) / (n - 1)
             targets = A.pose_targets(cp, f, skel, corr, names)
@@ -243,14 +233,13 @@ def main():
         bpy.data.images.remove(thumb)
         os.replace(tpart, os.path.join(out_dir, key + ".t.jpg"))
         os.replace(part, os.path.join(out_dir, "%s.%d.jpg" % (key, n)))     # last: marks the clip done
-        with open(progress, "w", encoding="utf-8") as fh:
-            fh.write("%d %d %d %.0f\n" % (len(done) + count + 1, total, os.getpid(), time.time() - start))
+        completed += 1
+        update_progress(os.getpid())
         print("done %d/%d %s (%d frames, weapon %s)" % (count + 1, len(todo), display, n, wname))
         if count % 50 == 49:
             bpy.data.orphans_purge(do_recursive=True)
         sys.stdout.flush()
-    with open(progress, "w", encoding="utf-8") as fh:
-        fh.write("%d %d 0 %.0f\n" % (len(existing(out_dir)), total, time.time() - start))
+    update_progress(0)
 
 
 main()

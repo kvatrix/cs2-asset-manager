@@ -4,7 +4,7 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.0.2_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.0.2/CS2_Asset_Manager_3.0.2_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.0.3_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.0.3/CS2_Asset_Manager_3.0.3_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager** и выбери источник.
@@ -49,6 +49,8 @@ no anims/
 ```
 
 Для функций, читающих игровые данные (каталог скинов, библиотека анимаций), нужен доступ к соответствующим VPK независимо от источника моделей.
+
+**Animation Browser** показывает миниатюры и воспроизводит клип при наведении. V3 сначала ищет готовые превью в своём кэше, затем в кэше V2 этого же Blender. При первой настройке подхватывает и папки анимаций BO2 и MW2 из V2. Если превью ещё нет, нажми **Build previews**. Генератор пропустит готовые клипы и сохранит новые превью в кэше V3.
 
 ## Работа в сцене
 

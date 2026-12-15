@@ -59,7 +59,10 @@ def inherit_library(settings):
             continue
         if not isinstance(saved, dict):
             continue
-        for field in ('agent_base_path', 'gloves_base_path', 'weapons_base_path', 'knife_base_path'):
+        for field in ('agent_base_path', 'gloves_base_path', 'weapons_base_path', 'knife_base_path',
+                      'cod_anims_path', 'mw2_anims_path'):
+            if field in ('cod_anims_path', 'mw2_anims_path') and settings.is_property_set(field):
+                continue  # An explicitly empty path disables that section in V3.
             value = saved.get(field)
             if (not getattr(settings, field) and isinstance(value, str) and
                     Path(value).is_absolute() and os.path.isdir(value)):

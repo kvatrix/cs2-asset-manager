@@ -34,3 +34,10 @@ Shot FX follows Animations. Use the same native timeline list, jump and remove
 actions. Keep impact placement and style together, with optional timing and
 size controls below. Use the native crosshair and status bar during placement;
 Esc cancels without changing the existing point.
+
+Animation Browser uses the existing dark browser palette, Blender UI scale
+and 8-unit gutters. Keep the 34-unit header rows, 13-unit section titles,
+12-unit search and 11-unit task labels. Reserve up to 220 units for search,
+150 each for blend and index, 200 for preview generation. Wrap controls below
+the sections when space runs out. The 128-unit still and its hover animation
+share the same square; only the hovered clip plays, at its own preview rate.

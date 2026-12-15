@@ -6,12 +6,14 @@ The window is a temporary Blender window (opened like the Preferences, then turn
 empty Movie Clip Editor, which nothing else reuses) with everything drawn by a POST_PIXEL
 handler and driven by one modal operator. Nothing runs while the mouse rests: the timer only
 ticks while a preview plays, thumbnails load, or the preview job is running."""
+from collections import namedtuple
 import json
 import math
 import os
 import subprocess
 import sys
 import time
+import weakref
 
 import blf
 import bpy
@@ -39,6 +41,7 @@ def tab_label(category):
 
 PREVIEW_VERSION = "v1"
 PREVIEW_FPS = 10
+MAX_FRAMES = 32
 COLS = 8                 # frames per sprite row (cs2_preview_gen.py)
 THUMB_CACHE = 400
 SPRITE_CACHE = 6
@@ -76,6 +79,66 @@ def clip_key(path):
         folder = os.path.basename(os.path.dirname(path)).lower()
         path = ("mw2:" if folder == "mw2_xanims" else "cast:") + os.path.basename(path).lower()
     return hashlib.md5(path.encode('utf-8')).hexdigest()[:16]
+
+
+Preview = namedtuple("Preview", "stem frames fps")
+_shared_durations = weakref.WeakKeyDictionary()
+
+
+def _same_motion(a, b):
+    """Compare every compressed track, including secondary skeletons, ignoring timing."""
+    return (all(getattr(a, k) == getattr(b, k) for k in
+                ('skeleton', 'num_frames', 'additive', 'settings', 'data', 'offsets'))
+            and len(a.secondary) == len(b.secondary)
+            and all(_same_motion(x, y) for x, y in zip(a.secondary, b.secondary)))
+
+
+def available_previews(entries, out_dir):
+    """Return complete pairs for this library only. Never write into the older cache."""
+    legacy = os.path.join(bpy.utils.user_resource('CONFIG'), 'cs2_asset_manager', 'anim_previews', PREVIEW_VERSION)
+    pairs = {}
+    counts = {str(n): n for n in range(1, MAX_FRAMES + 1)}
+    for folder in (out_dir, legacy):
+        try:
+            with os.scandir(folder) as files:
+                names = {f.name for f in files if f.name.endswith('.jpg') and f.is_file() and f.stat().st_size}
+        except OSError:
+            continue
+        for name in names:
+            parts = name.split('.')
+            if len(parts) != 3:
+                continue
+            key, count, _ = parts
+            if key not in pairs and count in counts and key + '.t.jpg' in names:
+                pairs[key] = Preview(os.path.join(folder, key), counts[count], PREVIEW_FPS)
+
+    available = {}
+    vpk = None
+    for path, _, _ in entries:
+        preview = pairs.get(clip_key(path))
+        if preview:
+            available[path] = preview
+        elif path.endswith('_silent.vnmclip_c'):
+            base = path.removesuffix('_silent.vnmclip_c') + '.vnmclip_c'
+            source = pairs.get(clip_key(base))
+            if not source:
+                continue
+            # Silent variants can have identical samples but run 2x or 4x slower.
+            # Cache only the verified duration, for the lifetime of this archive.
+            try:
+                if vpk is None:
+                    vpk = anim.open_game()[0]
+                durations = _shared_durations.setdefault(vpk, {})
+                if path not in durations:
+                    clip = anim.gd.load_clip(vpk, path)
+                    original = anim.gd.load_clip(vpk, base)
+                    durations[path] = clip.duration if _same_motion(clip, original) else 0
+                duration = durations[path]
+            except Exception:  # An unreadable clip can still get its own preview later.
+                continue
+            if duration > 0 and source.frames > 1:
+                available[path] = source._replace(fps=(source.frames - 1) / duration)
+    return available
 
 
 # ----------------------------------------------------------------------------------------------
@@ -319,7 +382,7 @@ class Browser:
         self.scroll = 0.0
         self.shown = []              # entries after filter
         self.prefix = ""
-        self.available = {}          # key -> frame count
+        self.available = {}          # clip path -> Preview
         self.scan_time = 0.0
         self.thumbs = TextureCache(THUMB_CACHE)
         self.sprites = TextureCache(SPRITE_CACHE)
@@ -407,15 +470,7 @@ class Browser:
         return self.distances[path]
 
     def rescan(self):
-        avail = {}
-        try:
-            for name in os.listdir(preview_dir()):
-                parts = name.split('.')
-                if len(parts) == 3 and parts[2] == 'jpg' and parts[1].isdigit():
-                    avail[parts[0]] = int(parts[1])
-        except OSError:
-            pass
-        self.available = avail
+        self.available = available_previews(anim._entries, preview_dir())
         self.scan_time = time.time()
         self.progress = job_progress()
         self.index_progress = index_progress()
@@ -515,9 +570,13 @@ def draw_browser():
     # sections: the CS2 library and the Black Ops 2 clips, each with its own tabs
     present = {section_of(e[2]) for e in anim._entries}
     blf.size(0, int(13 * s))
-    for key, title in (() if b.wearable else SECTIONS):
-        if key not in present and key != b.section:
-            continue
+    sections = [] if b.wearable else [(k, t) for k, t in SECTIONS if k in present or k == b.section]
+    if b.skin_class:
+        sections.append(("SKINS", b.skin_title if b.wearable else "Skins: " + b.skin_title))
+    compact = x + sum(blf.dimensions(0, t)[0] + int(24 * s) for _, t in sections) > W - pad
+    for key, title in sections:
+        if compact and key != "SKINS":
+            title = key
         w = int(blf.dimensions(0, title)[0]) + int(20 * s)
         on = key == b.section
         _rect(x, H - head_h + int(5 * s), x + w, H - int(5 * s),
@@ -525,62 +584,58 @@ def draw_browser():
         _text(x + int(10 * s), y_text, title, int(13 * s), COL_TEXT if on else COL_DIM)
         hits.append(('section', key, x, H - head_h, x + w, H))
         x += w + int(4 * s)
-    if b.skin_class:
-        title = b.skin_title if b.wearable else "Skins: " + b.skin_title
-        w = int(blf.dimensions(0, title)[0]) + int(20 * s)
-        on = b.section == "SKINS"
-        _rect(x, H - head_h + int(5 * s), x + w, H - int(5 * s),
-              COL_TAB_ON if on else (COL_HOVER if b.hover == ('section', "SKINS") else COL_TAB))
-        _text(x + int(10 * s), y_text, title, int(13 * s), COL_TEXT if on else COL_DIM)
-        hits.append(('section', "SKINS", x, H - head_h, x + w, H))
-        x += w + int(4 * s)
     x += int(12 * s)
+    actions = []
     if b.section == "SKINS":
         skeleton, label = None, ""
-        if not b.wearable:
-            x += _text(x, y_text, "→ " + b.skin_weapon.split('/')[-1].split('.vmdl')[0], int(12 * s), COL_TEXT) + int(16 * s)
+        target = "" if b.wearable else "→ " + b.skin_weapon.split('/')[-1].split('.vmdl')[0]
     else:
         skeleton, label = _character_label()
-        x += _text(x, y_text, ("→ " + label) if label else "Select a character in the 3D view", int(12 * s),
-                   COL_TEXT if label else (0.95, 0.6, 0.3, 1.0)) + int(16 * s)
-    search_w = min(int(220 * s), max(1, W - x - pad)) if b.wearable else int(220 * s)
-    sx0 = W - pad - search_w
-    right = sx0
-    if b.section != "SKINS":
-        # blend marks: base, "only what blends", the index job for clips it does not know
-        bw = int(150 * s)
-        right -= pad + bw
-        on = b.blend_only
-        _rect(right, H - head_h + int(6 * s), right + bw, H - int(6 * s),
-              COL_TAB_ON if on else (COL_HOVER if b.hover == ('button', 'blend') else COL_TAB))
-        _text(right + int(8 * s), y_text, ("✓ " if on else "") + "Only what blends", int(11 * s),
-              COL_TEXT if b.base() else COL_DIM, bw - int(12 * s))
-        hits.append(('button', 'blend', right, H - head_h, right + bw, H))
+        target = "→ " + label if label else "Select a character in the 3D view"
+        actions.append(('blend', ("✓ " if b.blend_only else "") + "Only what blends",
+                        int(150 * s), COL_TEXT if b.base() else COL_DIM))
         missing = index_missing()
         i_done, i_total, i_running = b.index_progress
         if missing or i_running:
-            bw = int(150 * s)
-            right -= pad + bw
             text = f"Indexing {i_done}/{i_total}" if i_running else f"Index {missing} new clips"
-            _rect(right, H - head_h + int(6 * s), right + bw, H - int(6 * s), COL_HOVER if b.hover == ('button', 'index') else COL_TAB)
-            _text(right + int(8 * s), y_text, text, int(11 * s), COL_DIM if i_running else COL_TEXT, bw - int(12 * s))
-            hits.append(('button', 'index', right, H - head_h, right + bw, H))
-    sx0_job = right
-    done, total, running = b.progress
-    have = len(b.available)
-    if b.section != "SKINS" and (running or have < len(anim._entries)):
-        bw = int(200 * s)
-        bx0 = sx0_job - pad - bw
-        text = f"Previews {done}/{total}  ■ Stop" if running else f"Build previews ({have}/{len(anim._entries)})"
-        _rect(bx0, H - head_h + int(6 * s), bx0 + bw, H - int(6 * s), COL_HOVER if b.hover == ('button', 'job') else COL_TAB)
-        _text(bx0 + int(8 * s), y_text, text, int(11 * s), COL_DIM if running else COL_TEXT, bw - int(12 * s))
-        hits.append(('button', 'job', bx0, H - head_h, bx0 + bw, H))
-    _rect(sx0, H - head_h + int(6 * s), W - pad, H - int(6 * s), (0.09, 0.09, 0.10, 1.0))
-    _text(sx0 + int(8 * s), y_text, (b.search + "|") if b.search else "Type to search…", int(12 * s),
-          COL_TEXT if b.search else COL_DIM, search_w - int(16 * s))
+            actions.append(('index', text, int(150 * s), COL_DIM if i_running else COL_TEXT))
+        done, total, running = b.progress
+        have = len(b.available)
+        if running or have < len(anim._entries):
+            text = f"Previews {done}/{total}  ■ Stop" if running else f"Build previews ({have}/{len(anim._entries)})"
+            actions.append(('job', text, int(200 * s), COL_DIM if running else COL_TEXT))
+
+    # Keep section hit boxes clear of the right-aligned search and job controls.
+    blf.size(0, int(12 * s))
+    search_w = min(int(220 * s), W - 2 * pad)
+    controls_w = search_w + sum(w + pad for _, _, w, _ in actions)
+    top = H
+    if x + blf.dimensions(0, target)[0] + pad + controls_w > W - pad:
+        top -= head_h
+        _rect(0, top - head_h, W, top, COL_BAR)
+    if target and x < W - 2 * pad:
+        _text(x, y_text, target, int(12 * s), COL_TEXT if label or b.section == "SKINS" else (0.95, 0.6, 0.3, 1.0),
+              W - x - 2 * pad)
+    y_text = top - head_h + int(11 * s)
+    sx0 = W - pad - search_w
+    _rect(sx0, top - head_h + int(6 * s), W - pad, top - int(6 * s), (0.09, 0.09, 0.10, 1.0))
+    _text(sx0 + pad, y_text, (b.search + "|") if b.search else "Type to search…", int(12 * s),
+          COL_TEXT if b.search else COL_DIM, search_w - 2 * pad - (int(24 * s) if b.search else 0))
     if b.search:
-        hits.append(('button', 'clear', W - pad - int(24 * s), H - head_h, W - pad, H))
+        hits.append(('button', 'clear', W - pad - int(24 * s), top - head_h, W - pad, top))
         _text(W - pad - int(18 * s), y_text, "×", int(14 * s), COL_DIM)
+    right = sx0
+    for key, text, bw, color in actions:
+        if right - pad - bw < pad:
+            top -= head_h
+            _rect(0, top - head_h, W, top, COL_BAR)
+            right = W
+        right -= pad + bw
+        on = key == 'blend' and b.blend_only
+        _rect(right, top - head_h + int(6 * s), right + bw, top - int(6 * s),
+              COL_TAB_ON if on else (COL_HOVER if b.hover == ('button', key) else COL_TAB))
+        _text(right + pad, top - head_h + int(11 * s), text, int(11 * s), color, bw - 2 * pad)
+        hits.append(('button', key, right, top - head_h, right + bw, top))
 
     # tabs (wrap into rows)
     tab_h = int(24 * s)
@@ -596,7 +651,7 @@ def draw_browser():
         row_w += w + int(4 * s)
     if row:
         rows.append(row)
-    y = H - head_h - pad
+    y = top - head_h - pad
     active = None if b.search else b.category
     for row in rows:
         x = pad
@@ -667,14 +722,14 @@ def draw_browser():
                 b.icon_want.append(kit)
             n = 0
         else:
-            key = clip_key(path)
-            n = b.available.get(key)
-        if n is not None and not path.startswith(SKIN_PREFIX):
+            preview = b.available.get(path)
+            n = preview.frames if preview else None
+        if n:
             if hovered and n > 1:
-                sprite = os.path.join(preview_dir(), f"{key}.{n}.jpg")
+                sprite = f"{preview.stem}.{n}.jpg"
                 tex = b.sprites.get(sprite) or b.sprites.load(sprite)
                 if tex is not None:
-                    frame = int((now - b.hover_since) * PREVIEW_FPS) % n
+                    frame = int((now - b.hover_since) * preview.fps) % n
                     rows_n = (n + COLS - 1) // COLS
                     cols_n = min(n, COLS)
                     fr, fc = divmod(frame, COLS)
@@ -682,7 +737,7 @@ def draw_browser():
                     _image(tex, tx0, ty0, tx1, ty1, uv)
                     drawn = True
             if not drawn:
-                tpath = os.path.join(preview_dir(), f"{key}.t.jpg")
+                tpath = preview.stem + ".t.jpg"
                 tex = b.thumbs.get(tpath)
                 if tex is not None:
                     _image(tex, tx0, ty0, tx1, ty1)
@@ -934,12 +989,14 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
 
         if etype == 'TIMER':
             if not b.wearable and time.time() - b.scan_time > (2.0 if b.progress[2] or b.index_progress[2] else 30.0):
-                count = len(b.available)
+                previous = b.available, b.progress, b.index_progress
                 b.rescan()
-                if len(b.available) != count or b.progress[2]:
+                if previous != (b.available, b.progress, b.index_progress):
                     self.redraw(context)
-            playing = b.hover is not None and b.hover[0] == 'cell' and b.hover[1] < len(b.shown) and \
-                b.available.get(clip_key(b.shown[b.hover[1]][0]), 0) > 1
+            preview = None
+            if b.hover and b.hover[0] == 'cell' and b.hover[1] < len(b.shown):
+                preview = b.available.get(b.shown[b.hover[1]][0])
+            playing = preview is not None and preview.frames > 1
             if playing:
                 self.redraw(context)
             step = 0.05 if playing else (1.0 if b.progress[2] or b.index_progress[2] else 0.0)
