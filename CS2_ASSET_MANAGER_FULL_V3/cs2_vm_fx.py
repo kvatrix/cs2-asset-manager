@@ -9,6 +9,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector
 
 from . import cs2_vm_clips as clips
+from . import cs2_vm_slots as slots
 
 
 _native = None
@@ -258,8 +259,7 @@ def _build(vm, shot, seed, bone):
 
 def _shot_frame(shot, vm):
     if shot.strip:
-        track = vm.rig.animation_data.nla_tracks.get(clips.TRACK) if vm.rig and vm.rig.animation_data else None
-        strip = track.strips.get(shot.strip) if track else None
+        strip = next((s for s in clips.timeline_strips(vm) if s.name == shot.strip), None)
         if strip:
             return round(strip.frame_start) + shot.target.cs2_shot.offset
     return shot.target.cs2_shot.start
@@ -267,9 +267,10 @@ def _shot_frame(shot, vm):
 
 def _surface(context, origin, direction, fallback):
     """Pick only scene geometry; the camera overlay and other cues are not scenery."""
-    vm = context.scene.cs2_vm
-    skip = {p.object for p in vm.parts}
-    skip.update(p.obj for shot in vm.shots for p in shot.parts)
+    skip = set()
+    for vm in slots.instances(context.scene):
+        skip.update(p.object for p in vm.parts)
+        skip.update(p.obj for shot in vm.shots for p in shot.parts)
     depsgraph = context.evaluated_depsgraph_get()
     best = float('inf')
     point, normal = origin + direction * fallback, -direction
@@ -302,7 +303,7 @@ def _center(context, target, start):
     try:
         if old != (start, 0.):
             scene.frame_set(start)
-        cam = scene.cs2_vm.bound.evaluated_get(context.evaluated_depsgraph_get())
+        cam = slots.active(scene).bound.evaluated_get(context.evaluated_depsgraph_get())
         origin = cam.matrix_world.translation.copy()
         middle = sum(cam.data.view_frame(scene=scene), Vector()) * .25
         direction = (cam.matrix_world.to_quaternion() @ middle).normalized()
@@ -338,13 +339,13 @@ def available(vm):
 
 
 def is_shoot(key):
-    return key.startswith(('shoot', 'ironsight_shoot'))
+    return key.removeprefix('csgo_').startswith(('shoot', 'ironsight_shoot'))
 
 
 def add(context, strip=None):
     from .cs2_viewmodel import _drive as bind
     scene = context.scene
-    vm = scene.cs2_vm
+    vm = slots.active(scene)
     if not available(vm):
         raise ValueError("This rig has no flash anchor")
     start = round(strip.frame_start) if strip else scene.frame_current
@@ -402,9 +403,8 @@ def remove_linked(vm, name):
 
 
 def _sync(context):
-    vm = context.scene.cs2_vm
-    track = vm.rig.animation_data.nla_tracks.get(clips.TRACK)
-    wanted = {s.name:s for s in track.strips if s.action and is_shoot(clips._key(s.action))} if track else {}
+    vm = slots.active(context.scene)
+    wanted = {s.name:s for s in clips.timeline_strips(vm) if s.action and is_shoot(clips._key(s.action))}
     for i in reversed(range(len(vm.shots))):
         shot = vm.shots[i]
         if shot.strip:
@@ -436,7 +436,7 @@ class CS2VM_OT_fx(bpy.types.Operator):
 
     def execute(self, context):
         scene = context.scene
-        vm = scene.cs2_vm
+        vm = slots.active(scene)
         shot = selected(vm)
         cmd = self.command
         try:
@@ -476,7 +476,7 @@ class CS2VM_OT_pick_impact(bpy.types.Operator):
     bl_options = {'UNDO', 'BLOCKING'}
 
     def invoke(self, context, event):
-        shot = selected(context.scene.cs2_vm)
+        shot = selected(slots.active(context.scene))
         if not shot or not shot.target or context.area.type != 'VIEW_3D':
             return {'CANCELLED'}
         self.uid = shot.target.session_uid
@@ -496,7 +496,7 @@ class CS2VM_OT_pick_impact(bpy.types.Operator):
         if event.type != 'LEFTMOUSE' or event.value != 'PRESS':
             return {'RUNNING_MODAL'}
         try:
-            shot = selected(context.scene.cs2_vm)
+            shot = selected(slots.active(context.scene))
             if not shot or not shot.target or shot.target.session_uid != self.uid:
                 return {'CANCELLED'}
             region = next(r for r in context.area.regions if r.type == 'WINDOW')
@@ -529,7 +529,7 @@ def _button(layout, cmd, icon, label=""):
 
 def draw(layout, context):
     scene = context.scene
-    vm = scene.cs2_vm
+    vm = slots.active(scene)
     row = layout.row(align=True)
     _button(row, 'ADD', 'ADD', f"Shot at {scene.frame_current}")
     _button(row, 'SYNC', 'FILE_REFRESH', "Sync Clips")

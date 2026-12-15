@@ -11,6 +11,7 @@ import uuid
 
 import bpy
 from . import cs2_gamedata as gd
+from . import cs2_vm_slots as slots
 
 TOOLS = Path(__file__).parent / "tools"
 SOURCES = (
@@ -318,13 +319,13 @@ def together(*getters):
 
 def _snapshot(context):
     scene = context.scene
-    vm = scene.cs2_vm
+    vm = slots.active(scene)
     p = prefs()
     return (scene.as_pointer(), context.mode, context.active_object, mode(), p.cs2_game_path,
             p.game_cache, p.assets_root, p.agent_base_path, p.gloves_base_path,
             p.weapons_base_path, p.knife_base_path, context.window_manager.my_previews_enum,
             scene.weapon_enum, scene.knife_enum, scene.gloves_enum, scene.cs2_item_tab,
-            vm.model, vm.gloves, vm.sleeves, vm.root, vm.camera, scene.camera)
+            vm.path_from_id(), vm.model, vm.gloves, vm.sleeves, vm.root, vm.camera, scene.camera)
 
 
 def _release(op, context):

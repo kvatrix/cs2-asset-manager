@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 0, 3),
+    "version": (3, 1, 0),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -27,6 +27,9 @@ from . import cs2_anim
 from . import cs2_gamedata
 from . import cs2_face
 from . import cs2_viewmodel
+from . import cs2_maza
+from . import cs2_vm_slots
+from . import cs2_vm_settings
 from . import game_assets
 
 ADDON_NAME = __name__.partition('.')[0]
@@ -412,15 +415,15 @@ def draw_equipment(layout, context):
         title, op = item_title(knife_items, scene.knife_enum), AM_OT_knifeSelect.bl_idname
     else:
         box.template_icon_view(scene, "gloves_enum", show_labels=True, scale=7.0, scale_popup=6.0)
-        title, op = item_title(gloves_items, scene.gloves_enum), AM_OT_GLOVE_Select.bl_idname
+        title, op = item_title(equipment_gloves, scene.gloves_enum), AM_OT_GLOVE_Select.bl_idname
     row = box.row(align=True)
     row.scale_y = 1.3
     row.operator(op, text=f"Import {title}" if title else "Import", icon='IMPORT')
     if tab == 'GLOVE':
-        if scene.gloves_enum != 'bare_arms':
+        if scene.gloves_enum not in view_hands:
             row.operator(OBJECT_OT_connect_mesh_to_armature.bl_idname, text="Change Glove", icon='MOD_ARMATURE')
         return
-    if title and not scene.cs2_vm.root:
+    if title and not cs2_vm_slots.active(scene).root:
         box.operator("cs2_vm.import_model", text="Import Viewmodel", icon='CAMERA_DATA').from_picker = True
     hands = box.column(align=True)
     cs2_anim.draw_weapon_buttons(hands, context, hands=(tab == 'WEAPON'))
@@ -1113,7 +1116,7 @@ def item_icon(kind, item_id):
     key = kind + "/" + item_id
     if key not in pcoll:
         path = os.path.join(os.path.dirname(__file__), "previews", kind, item_id + ".png")
-        if kind == 'gloves' and item_id == 'bare_arms':
+        if kind == 'gloves' and item_id in view_hands:
             path = str(cs2_viewmodel.gloves.preview_path(item_id, ''))
         if not os.path.isfile(path):
             return 0
@@ -1146,6 +1149,16 @@ gloves_items = [('glove_bloodhound', "Bloodhound", ""),
                ('glove_sporty', "Sporty", ""),
                ('bare_arms', "Bare Arms", "Local first-person hands without gloves")]
 
+# These models include the forearms and use first-person bones, unlike the
+# separate world gloves above. Keep the existing saved picker indices.
+equipment_gloves = gloves_items + [
+    ('glove_hardknuckle', "Hard Knuckle Classic", "First-person hands"),
+    ('glove_hardknuckle_black', "Hard Knuckle Black", "First-person hands"),
+    ('glove_fingerless', "Fingerless", "First-person hands"),
+    ('glove_fullfinger', "Full Finger", "First-person hands"),
+]
+view_hands = {key for key, _, _ in equipment_gloves[len(gloves_items) - 1:]}
+
 def update_gloves(self, context):
     print("Selected gloves:", self.gloves_enum)
 
@@ -1156,13 +1169,13 @@ _prior_equipment = {}
 _equipment_props["gloves_enum"] = bpy.props.EnumProperty(
     name="gloves",
     description="Choose a gloves",
-    items=lambda self, context: picture_items("gloves", gloves_items),
+    items=lambda self, context: picture_items("gloves", equipment_gloves),
     update=update_gloves
 )
 
 def get_gloves_file_path(gloves_id):
-    if gloves_id == 'bare_arms':
-        return str(game_assets.bare_arms())
+    if gloves_id in view_hands:
+        return str(cs2_viewmodel._hands_path(gloves_id))
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
     gloves_base_path = addon_prefs.gloves_base_path
 
@@ -1202,6 +1215,10 @@ class AM_OT_GLOVE_Select(bpy.types.Operator):
         if file_path:
             import_gltf(file_path)
             imported_objects = bpy.context.selected_objects
+            if gloves_id in ('glove_hardknuckle', 'glove_hardknuckle_black'):
+                for mesh in imported_objects:
+                    if mesh.type == 'MESH':
+                        cs2_viewmodel.gloves.ensure_hard_knuckle(mesh, gloves_id)
             move_to_cursor(context, imported_objects)
 
             if self.cleanup_post_import:
@@ -3632,6 +3649,9 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
     mw2_anims_path: bpy.props.StringProperty(
         name="Modern Warfare 2 Animations (mw2_xanims)", subtype='DIR_PATH',
         description="Folder 'mw2_xanims' with the .cast animations taken from MW2 (empty: no MW2 section)")
+    maza_path: bpy.props.StringProperty(
+        name="CS:GO Animations (p_mazafakastrike ZIP)", subtype='FILE_PATH',
+        description="Local animation pack; leave blank to use the ZIP in the Blender configuration folder")
     
     def draw(self, context):
         layout = self.layout
@@ -3652,6 +3672,7 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
         layout.prop(self, "pose_library_path")
         layout.prop(self, "cod_anims_path")
         layout.prop(self, "mw2_anims_path")
+        layout.prop(self, "maza_path")
         
         # Draw other properties similarly
         layout.operator("myaddon.save_prefs", text="Save Preferences")
@@ -3817,7 +3838,8 @@ def save_preferences():
             "pose_library_path": prefs.pose_library_path,
             "cs2_game_path": prefs.cs2_game_path,
             "cod_anims_path": prefs.cod_anims_path,
-            "mw2_anims_path": prefs.mw2_anims_path
+            "mw2_anims_path": prefs.mw2_anims_path,
+            "maza_path": prefs.maza_path
 
         }
         prefs_file_path = os.path.join(os.path.dirname(__file__), "addon_prefs.json")
@@ -3847,6 +3869,7 @@ def load_preferences():
             addon_prefs.cs2_game_path = prefs_dict.get("cs2_game_path", addon_prefs.cs2_game_path)
             addon_prefs.cod_anims_path = prefs_dict.get("cod_anims_path", addon_prefs.cod_anims_path)
             addon_prefs.mw2_anims_path = prefs_dict.get("mw2_anims_path", addon_prefs.mw2_anims_path)
+            addon_prefs.maza_path = prefs_dict.get("maza_path", addon_prefs.maza_path)
     game_assets.inherit_library(get_addon_preferences())
 
 ################################################################################################################
@@ -3857,7 +3880,7 @@ def register():
     if any(getattr(sys.modules.get(m), "__addon_enabled__", False) for m in
            ("CS2_ASSET_MANAGER_FULL", "CS2_ASSET_MANAGER_FULL_V2")):
         raise RuntimeError("Disable CS2 Asset Manager V1/V2 before enabling V3.")
-    game_assets.bind_operators(sys.modules[__name__], cs2_viewmodel, cs2_viewmodel.gloves)
+    game_assets.bind_operators(sys.modules[__name__], cs2_viewmodel, cs2_viewmodel.gloves, cs2_vm_settings)
     _prior_equipment.clear()
     for name, prop in _equipment_props.items():
         old = vars(bpy.types.Scene).get(name)
@@ -3926,6 +3949,9 @@ def register():
     cs2_anim.register()
     cs2_face.register()
     cs2_viewmodel.register()
+    cs2_vm_slots.register(cs2_viewmodel.CS2Viewmodel)
+    cs2_vm_settings.register()
+    bpy.utils.register_class(cs2_maza.CS2VM_OT_maza)
 
 
 def unregister():
@@ -3934,6 +3960,9 @@ def unregister():
     if bpy.app.timers.is_registered(auto_detect_paths):
         bpy.app.timers.unregister(auto_detect_paths)
     game_assets.shutdown()
+    bpy.utils.unregister_class(cs2_maza.CS2VM_OT_maza)
+    cs2_vm_settings.unregister()
+    cs2_vm_slots.unregister()
     cs2_viewmodel.unregister()
     cs2_face.unregister()
     cs2_anim.unregister()

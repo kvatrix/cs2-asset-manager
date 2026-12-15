@@ -13,7 +13,10 @@ Show one build action before setup; afterwards group fitted controls and origina
 expressions separately. Use keyframeable RNA fields and Blender's standard Undo.
 Viewport handles use named, non-deforming stick bones in the theme's fourth bone palette.
 
-Viewmodel is a collapsed peer in CS2 Asset Manager. Camera and local asset choices
+Viewmodel is a collapsed peer in CS2 Asset Manager. The instance dropdown and
+Add share the first row. Copy Settings and Paste Settings share the next row;
+Paste opens a native group checklist and is disabled before Copy. Keep camera
+and timeline specific to the destination. Camera and local asset choices
 precede Import Viewmodel. After import show the linked camera, Placement and Motion
 disclosures, then Bake Motion or Return to Live. Use native property rows, Undo and
 keyframes; the equipment picker also offers direct import before setup. Motion
@@ -21,7 +24,10 @@ belongs to the camera-relative rig only, with a single switch for a still pose.
 Viewmodel Animations lists the actual NLA strips in frame order. Show the next
 start frame on the append button, and keep selection, timing and reorder controls
 together. Hands has independent left/right visibility and a separate glove finish
-picker. Mirroring belongs to Placement, not visibility. Use Blender disclosure
+picker. Mirroring belongs to Placement; visibility follows screen sides unless
+Keep Same Hand on Mirror is enabled below the left/right controls.
+The skin browser groups New and Legacy models and keeps search within these tabs.
+Use Blender disclosure
 rows, native lists and keyframe indicators; no custom viewport overlay.
 Gloves use the existing skins window before and after import, with family filters,
 search, active selection outline and square Cycles thumbnails. Use the existing

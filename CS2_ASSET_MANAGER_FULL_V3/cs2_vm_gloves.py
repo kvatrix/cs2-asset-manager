@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 
 import bpy
+from . import cs2_vm_slots as vm_slots
 from bpy.props import BoolProperty, CollectionProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
 from . import cs2_anim, cs2_skins, game_assets
@@ -24,8 +25,15 @@ _PLAIN = {'bare_arms': "Bare Arms", 'glove_fingerless': "Fingerless", 'glove_ful
 
 
 def _library():
-    arms = Path(bpy.path.abspath(cs2_anim.prefs().gloves_base_path))
-    for folder in (arms.parent, arms.parent / '1 view', arms.parent.parent / '1 view'):
+    prefs = cs2_anim.prefs()
+    folders = []
+    if prefs.gloves_base_path:
+        arms = Path(bpy.path.abspath(prefs.gloves_base_path))
+        folders.extend((arms.parent, arms.parent / '1 view', arms.parent.parent / '1 view'))
+    if prefs.assets_root:
+        root = Path(bpy.path.abspath(prefs.assets_root))
+        folders.extend((root / '1 view', root))
+    for folder in folders:
         path = folder / _LIBRARY
         if path.is_file():
             return str(path)
@@ -33,8 +41,7 @@ def _library():
 
 
 def finish_library():
-    if game_assets.mode() == 'GAME':
-        return None
+    # Game determines the rig and mesh source, not the optional shader library.
     try:
         return _library()
     except ValueError:
@@ -91,7 +98,7 @@ def gallery():
 def _selected_finish(vm, mesh):
     if mesh:
         return mesh.cs2_vm_glove_skin
-    return '' if game_assets.mode() == 'GAME' else vm.glove_finish
+    return vm.glove_finish if vm.glove_finish and finish_library() else ''
 
 
 def current_key(vm):
@@ -109,7 +116,7 @@ def _material(glove_id, name):
         raise ValueError("Select a skin for the current gloves")
     library = finish_library()
     if not library:
-        raise ValueError("Choose default gloves or use a local MultiRig library in Local or Auto mode")
+        raise ValueError("Choose default gloves or set the local MultiRig library in Preferences")
     with bpy.data.libraries.load(library, link=False, reuse_local_id=True) as (src, dst):
         if name not in src.materials:
             raise ValueError(f"Skin missing from {_LIBRARY}: {name}")
@@ -137,13 +144,60 @@ def _indices(mesh, glove_id):
     if glove_id in _FAMILIES:
         names = {glove_id + '_left', glove_id + '_right'}
     elif glove_id in _HARD_KNUCKLE:
-        names = {glove_id}
+        # The Game viewmodel exports the black material for both variants.
+        return tuple(i for i, mat in enumerate(mesh.data.materials)
+                     if mat and mat.name.split('.')[0] in _HARD_KNUCKLE)
     else:
         return ()
-    # The glTF DATA slots retain their names through OBJECT overrides. Hydra and
-    # Specialist have bare skin in slot zero, unlike the other families.
+    # Slot order varies between Local and Game, even for the same family.
     slots = {mat.name.split('.')[0]: i for i, mat in enumerate(mesh.data.materials) if mat}
-    return tuple(sorted(slots[n] for n in names)) if names <= slots.keys() else ()
+    if names <= slots.keys():
+        return tuple(sorted(slots[n] for n in names))
+    if _compatible(glove_id, mesh.cs2_vm_glove_skin) and len(_finish_slots(mesh)) == 2:
+        return tuple(s.index for s in mesh.cs2_vm_glove_slots)
+    return ()
+
+
+def ensure_hard_knuckle(mesh, glove_id):
+    """Resolve the requested default after glTF import or a cached append."""
+    if glove_id not in _HARD_KNUCKLE:
+        return
+    indices = _indices(mesh, glove_id)
+    if len(indices) != 1:
+        raise ValueError("Missing or ambiguous Hard Knuckle material slot")
+    slot = mesh.material_slots[indices[0]]
+    original = slot.material
+    if not original or not original.node_tree:
+        raise ValueError("Missing Hard Knuckle material")
+    source = original.name.split('.')[0]
+    if source == glove_id:
+        return
+    if source not in _HARD_KNUCKLE:
+        raise ValueError("The Hard Knuckle material has been replaced")
+
+    # The two VMATs share normal, metalness and AO. Read the actual g_tColor
+    # reference instead of guessing its compiled texture hash. Keep the cached
+    # material and any other hands using the same mesh untouched.
+    path = f'characters/models/shared/arms/glove_hardknuckle/materials/{glove_id}.vmat'
+    try:
+        texture = cs2_skins._material_params(path)['textures']['g_tColor']
+        image = cs2_skins.load_image(cs2_skins.texture_file(texture))
+        if not image:
+            raise ValueError(f"Missing texture: {texture}")
+    except (KeyError, OSError, RuntimeError, ValueError) as exc:
+        if not finish_library():
+            raise ValueError(f"Cannot load Hard Knuckle {_HARD_KNUCKLE[glove_id]}: {exc}") from exc
+        mat = _material(source, glove_id)
+    else:
+        color = next((n for n in original.node_tree.nodes
+                      if n.type == 'TEX_IMAGE' and n.label == 'BASE COLOR'), None)
+        if not color:
+            raise ValueError("Missing Hard Knuckle base color node")
+        mat = original.copy()
+        mat.name = glove_id
+        mat.node_tree.nodes[color.name].image = image
+    slot.link = 'OBJECT'
+    slot.material = mat
 
 
 def _assign(mesh, glove_id, name, mat):
@@ -185,15 +239,14 @@ def _assign(mesh, glove_id, name, mat):
 def transfer(old_mesh, new_mesh, glove_id):
     """Keep the live shader (including edits) but use the new hands' defaults."""
     copy_settings(old_mesh, new_mesh)
-    indices = _indices(old_mesh, glove_id)
-    if not indices or not _indices(new_mesh, glove_id):
-        return
     name = old_mesh.cs2_vm_glove_skin
     if not _compatible(glove_id, name):
         return
-    mat = old_mesh.material_slots[indices[0]].material
-    if mat and all(old_mesh.material_slots[i].material == mat for i in indices):
-        _assign(new_mesh, glove_id, name, mat)
+    targets = _finish_slots(old_mesh)
+    if targets:
+        _assign(new_mesh, glove_id, name, targets[0].material)
+    elif finish_library():
+        apply(new_mesh, glove_id, name)
 
 
 def copy_settings(old, new):
@@ -223,12 +276,13 @@ def _controls(mat):
 def _tune(mat, mesh):
     group, pattern, damage = _controls(mat)
     if not group:
-        return
+        raise ValueError("Missing MultiRig damage shader")
     wear = mesh.cs2_vm_glove_wear
     group.inputs['Damage Amount'].default_value = wear
     # MultiRig clamps each channel with Minimum; some editions even ship
     # completely disabled. Respect individual disabled channels when possible.
-    factors = [group.inputs['Grunge ' + channel + ' Factor'] for channel in ('Color', 'Roughness', 'Normal')]
+    factors = [socket for channel in ('Color', 'Roughness', 'Normal')
+               if (socket := group.inputs.get('Grunge ' + channel + ' Factor'))]
     muted = not any(socket.default_value for socket in factors)
     for socket in factors:
         if muted or socket.default_value > 0:
@@ -249,13 +303,27 @@ def _tune(mat, mesh):
     mat['cs2_vm_finish'] = True
 
 
-def _update_settings(mesh, context):
+def _finish_slots(mesh):
+    """Use the assigned pair even if the underlying glTF materials were renamed."""
     slots = mesh.cs2_vm_glove_slots
-    if not mesh.cs2_vm_glove_skin or not slots or any(s.index >= len(mesh.material_slots) for s in slots):
-        return
+    name = mesh.cs2_vm_glove_skin
+    if not name or len(slots) != (1 if name in _HARD_KNUCKLE else 2):
+        return ()
+    if any(not 0 <= s.index < len(mesh.material_slots) for s in slots):
+        return ()
     targets = [mesh.material_slots[s.index] for s in slots]
     mat = targets[0].material
-    if not mat or not all(slot.material == mat for slot in targets):
+    if not mat or any(s.link != 'OBJECT' or s.material != mat for s in targets):
+        return ()
+    return targets if name in _HARD_KNUCKLE or _controls(mat)[0] else ()
+
+
+def _update_settings(mesh, context):
+    targets = _finish_slots(mesh)
+    if not targets:
+        return
+    mat = targets[0].material
+    if mesh.cs2_vm_glove_skin in _HARD_KNUCKLE:
         return
     # First edit of a 2.7 scene, or of a duplicated pair of hands.
     if not mat.get('cs2_vm_finish') or mat.users > len(targets):
@@ -272,6 +340,8 @@ def apply(mesh, glove_id, name):
         mat = mat.copy()
         _tune(mat, mesh)
     _assign(mesh, glove_id, name, mat)
+    if not name:
+        ensure_hard_knuckle(mesh, glove_id)
 
 
 class CS2VM_OT_glove_skin(bpy.types.Operator):
@@ -293,7 +363,7 @@ class CS2VM_OT_glove_skin(bpy.types.Operator):
             if not _indices(mesh, self.glove_id):
                 raise ValueError("Viewmodel gloves have changed")
             apply(mesh, self.glove_id, self.skin)
-            context.scene.cs2_vm.glove_finish = self.skin
+            vm_slots.active(context.scene).glove_finish = self.skin
         except (OSError, RuntimeError, ValueError) as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
@@ -315,7 +385,7 @@ class CS2VM_OT_select_gloves(bpy.types.Operator):
     @game_assets.deferred
     def execute(self, context):
         from . import cs2_viewmodel as view
-        vm = context.scene.cs2_vm
+        vm = vm_slots.active(context.scene)
         mesh = view._hands(vm)
         family, name = self.glove_id, self.skin
         try:
@@ -328,8 +398,10 @@ class CS2VM_OT_select_gloves(bpy.types.Operator):
             if mesh:
                 if view._glove_id(mesh) != family:
                     view.replace_gloves(context, vm, mesh, family, name)
-                elif name != mesh.cs2_vm_glove_skin:
+                elif name != mesh.cs2_vm_glove_skin or (name and not _finish_slots(mesh)):
                     apply(mesh, family, name)
+                elif not name:
+                    ensure_hard_knuckle(mesh, family)
             vm.gloves, vm.glove_finish = family, name
         except game_assets.Pending:
             raise
@@ -356,14 +428,14 @@ class CS2VM_OT_choose_glove_skin(bpy.types.Operator):
 
 def draw(layout, context, mesh, glove_id):
     row = layout.row(align=True)
-    name = _selected_finish(context.scene.cs2_vm, mesh)
+    name = _selected_finish(vm_slots.active(context.scene), mesh)
     row.operator(CS2VM_OT_choose_glove_skin.bl_idname,
                  text=f"Gloves: {_label(glove_id, name)}", icon='FILE_IMAGE')
     if name and mesh:
         _button(row, mesh.name, glove_id, "", "", 'X')
-        indices = _indices(mesh, glove_id)
-        if indices and glove_id in _FAMILIES:
-            group, pattern, damage = _controls(mesh.material_slots[indices[0]].material)
+        targets = _finish_slots(mesh)
+        if targets and glove_id in _FAMILIES:
+            group, pattern, damage = _controls(targets[0].material)
             col = layout.column(align=True)
             if group:
                 col.prop(mesh, "cs2_vm_glove_wear", slider=True,

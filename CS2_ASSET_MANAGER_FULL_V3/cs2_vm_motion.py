@@ -5,6 +5,7 @@ from pathlib import Path
 
 import bpy
 from bpy.app.handlers import persistent
+from . import cs2_vm_slots as slots
 from bpy_extras.anim_utils import animdata_get_channelbag_for_assigned_slot
 from mathutils import Euler, Matrix, Quaternion, Vector
 
@@ -110,7 +111,11 @@ def clear_history(*_args):
 
 @persistent
 def preview(scene, depsgraph=None):
-    vm = scene.cs2_vm
+    for vm in slots.instances(scene):
+        _preview(scene, vm, depsgraph)
+
+
+def _preview(scene, vm, depsgraph):
     if _baking or not vm.motion or not vm.root or not vm.bound or vm.baked:
         return
     camera = vm.bound
@@ -177,7 +182,7 @@ def bake(context):
     """Sample Blender's evaluated camera once per frame, even for complex rigs."""
     global _baking
     scene = context.scene
-    vm = scene.cs2_vm
+    vm = slots.active(scene)
     old = scene.frame_current, scene.frame_subframe
     fps, count, units = _timing(scene)
     start, end = scene.frame_start, scene.frame_end
@@ -203,7 +208,7 @@ def bake(context):
 
 
 def resume(scene):
-    vm = scene.cs2_vm
+    vm = slots.active(scene)
     action = vm.baked
     ad = vm.motion.animation_data
     if ad and ad.action == action:

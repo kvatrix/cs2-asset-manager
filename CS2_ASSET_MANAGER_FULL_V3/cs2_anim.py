@@ -20,6 +20,7 @@ import numpy as np
 from bpy_extras import anim_utils
 from mathutils import Euler, Matrix, Quaternion, Vector
 
+from . import cs2_agent_timeline as timeline
 from . import cs2_gamedata as gd
 
 ADDON = __package__
@@ -566,7 +567,7 @@ def library_action(owner):
     return action if action is not None and action.get(CLIP_KEY) else None
 
 
-def bake_clip_to_skeleton(context, cp, skeleton, start_frame):
+def bake_clip_to_skeleton(context, cp, skeleton, start_frame, *, keep_euler=()):
     """Keyframe the clip on the skeleton; returns (action, last scene frame)."""
     corr = corrections(skeleton)
     names = agent_name_map(cp.skel, skeleton)
@@ -588,7 +589,8 @@ def bake_clip_to_skeleton(context, cp, skeleton, start_frame):
     action, channelbag = new_action(skeleton, "CS2 " + clip_stem(cp.path))
     for bone, samples in per_bone.items():
         pb = skeleton.pose.bones[bone]
-        pb.rotation_mode = 'QUATERNION'
+        if bone not in keep_euler:
+            pb.rotation_mode = 'QUATERNION'
         group = bone
         quats = []
         prev = None
@@ -600,8 +602,17 @@ def bake_clip_to_skeleton(context, cp, skeleton, start_frame):
         path = f'pose.bones["{bpy.utils.escape_identifier(bone)}"]'
         for i in range(3):
             write_curve(channelbag, path + ".location", i, frames, [s[0][i] for s in samples], group)
-        for i in range(4):
-            write_curve(channelbag, path + ".rotation_quaternion", i, frames, [q[i] for q in quats], group)
+        if bone in keep_euler:
+            prev = pb.rotation_euler.copy()
+            rotations = []
+            for q in quats:
+                prev = q.to_euler(pb.rotation_mode, prev)
+                rotations.append(prev)
+            for i in range(3):
+                write_curve(channelbag, path + ".rotation_euler", i, frames, [r[i] for r in rotations], group)
+        else:
+            for i in range(4):
+                write_curve(channelbag, path + ".rotation_quaternion", i, frames, [q[i] for q in quats], group)
     action[CLIP_KEY] = cp.path
     return action, int(math.ceil(frames[-1]))
 
@@ -1012,10 +1023,15 @@ def ensure_quaternion_controls(rig):
             pb.rotation_mode = 'QUATERNION'          # converts the current pose value too
 
 
-def bake_clip_to_rig(context, cp, rig, skeleton, start):
+def bake_clip_to_rig(context, cp, rig, skeleton, start, *, keep_euler=None):
     """Put the clip on the IK RIG controls, sampled on every scene frame and stored as sparse
     keys. Returns (action, last frame, samples, keys)."""
-    ensure_quaternion_controls(rig)
+    if keep_euler is None:
+        ensure_quaternion_controls(rig)
+    else:
+        for name in QUAT_CONTROLS:
+            if name in rig.pose.bones and name not in keep_euler:
+                rig.pose.bones[name].rotation_mode = 'QUATERNION'
     samples = sample_clip_on_rig(context, cp, rig, skeleton)
     action, keys, total = write_rig_action(rig, "CS2 " + clip_stem(cp.path), samples, start)
     action[CLIP_KEY] = cp.path
@@ -2502,6 +2518,69 @@ class CS2_OT_anim_reload(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def timeline_owner(rig, skeleton, bake_to_rig=True):
+    """Keep adding to the same stack, including a skeleton preview on an IK character."""
+    if character_kind(rig, skeleton) == 'RIG':
+        if library_action(rig) or any(timeline.clips(rig)):
+            return rig
+        if bake_to_rig and not (in_preview(skeleton) or library_action(skeleton) or any(timeline.clips(skeleton))):
+            return rig
+    return skeleton
+
+
+def keyed_euler_bones(owner):
+    """Never rewrite an existing user action or the rotation modes on other rigs."""
+    euler = [pb for pb in owner.pose.bones if pb.rotation_mode not in ('QUATERNION', 'AXIS_ANGLE')]
+    if not euler:
+        return set()
+    paths = set()
+    for action, slot in rig_actions(owner):
+        bag = anim_utils.action_get_channelbag_for_slot(action, slot) if slot else None
+        if bag:
+            paths.update(fc.data_path for fc in bag.fcurves if fc.data_path.endswith(".rotation_euler"))
+    return {pb.name for pb in euler if pb.path_from_id("rotation_euler") in paths}
+
+
+def apply_timeline(context, cp, rig, skeleton, placement, start_frame, blend_frames, bake_to_rig, set_range):
+    scene = context.scene
+    owner = timeline_owner(rig, skeleton, bake_to_rig)
+    on_rig = owner != skeleton
+    keep_euler = keyed_euler_bones(owner)
+    fps = scene.render.fps / scene.render.fps_base
+    frames = 1 + np.arange(cp.frames) * (fps / cp.clip.fps)
+    current, subframe = scene.frame_current, scene.frame_subframe
+    saved_pose = owner.get(RIG_POSE_KEY)
+    follow = weapon_follow(owner) if on_rig else None
+    muted = follow.mute if follow else False
+    try:
+        with timeline.recording(owner) as ad:
+            if on_rig:
+                action, last, _, _ = bake_clip_to_rig(context, cp, rig, skeleton, 1, keep_euler=keep_euler)
+                duration = last - 1
+            else:
+                action, _ = bake_clip_to_skeleton(context, cp, skeleton, 1, keep_euler=keep_euler)
+                duration = float(frames[-1]) - 1
+            for weapon in held_weapons(skeleton):
+                key_weapon_offset(context, weapon, cp, skeleton, owner, action, frames)
+            strip = timeline.place(context, owner, ad, duration, placement, start_frame, blend_frames)
+        if not on_rig and (character_kind(rig, skeleton) != 'PLAIN' or
+                           any(c.name in grip_constraint_names() for pb in skeleton.pose.bones for c in pb.constraints)):
+            mute_skeleton_constraints(skeleton, rig)
+            skeleton[PREVIEW_ACTION_KEY] = action.name
+        if set_range:
+            scene.frame_start = min(scene.frame_start, math.floor(strip.frame_start))
+            scene.frame_end = max(scene.frame_end, math.ceil(strip.frame_end))
+        return strip
+    except Exception:
+        if follow:
+            follow.mute = muted
+        if saved_pose is None and RIG_POSE_KEY in owner:
+            del owner[RIG_POSE_KEY]
+        raise
+    finally:
+        scene.frame_set(current, subframe=subframe)
+
+
 class CS2_OT_anim_apply(bpy.types.Operator):
     """Put the chosen game animation on the selected character (only this one clip is loaded)"""
     bl_idname = "cs2_anim.apply"
@@ -2510,6 +2589,9 @@ class CS2_OT_anim_apply(bpy.types.Operator):
 
     set_range: bpy.props.BoolProperty(name="Set Scene Frame Range", default=True)
     clip_path: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})     # from the browser
+    placement: bpy.props.EnumProperty(name="Placement", items=timeline.PLACEMENTS, options={'SKIP_SAVE'})
+    start_frame: bpy.props.IntProperty(name="Start Frame", default=1, min=-1048574, max=1048574, options={'SKIP_SAVE'})
+    blend_frames: bpy.props.IntProperty(name="Blend Frames", default=6, min=0, options={'SKIP_SAVE'})
     bake_to_rig: bpy.props.BoolProperty(
         name="Bake To IK RIG", default=True,
         description="Characters with IK RIG: key the clip on the rig controls (editable, sparse keys). "
@@ -2540,21 +2622,46 @@ class CS2_OT_anim_apply(bpy.types.Operator):
             return {'CANCELLED'}
 
         scene = context.scene
+        for key in ("placement", "start_frame", "blend_frames"):
+            if not self.properties.is_property_set(key):
+                setattr(self, key, getattr(scene, "cs2_anim_" + key))
+        if self.placement != 'REPLACE':
+            try:
+                strip = apply_timeline(context, cp, rig, skeleton, self.placement, self.start_frame,
+                                       self.blend_frames, self.bake_to_rig, self.set_range)
+            except Exception as exc:
+                self.report({'ERROR'}, f"Could not add {item.name}: {exc}")
+                return {'CANCELLED'}
+            self.report({'INFO'}, f"{strip.name}: frames {strip.frame_start:g}–{strip.frame_end:g}, "
+                                  f"blend in {strip.blend_in:g}, out {strip.blend_out:g}.")
+            return {'FINISHED'}
         start = scene.frame_start
+        owner = timeline_owner(rig, skeleton)
+        queued = any(timeline.clips(owner))
+        bake_to_rig = owner != skeleton if queued else self.bake_to_rig
         if in_preview(skeleton):
             end_preview(skeleton, keep_weapon_pose=False)
         kind = character_kind(rig, skeleton)
         fps = scene.render.fps / scene.render.fps_base
         frames = np.array([start + f * fps / cp.clip.fps for f in range(cp.frames)])
         add = " (additive clip, shown over the bind pose)" if cp.clip.additive else ""
-        if kind == 'RIG' and self.bake_to_rig:
+        if kind == 'RIG' and bake_to_rig:
             t0 = time.time()
-            remove_action(skeleton)
-            action, last, samples, keys = bake_clip_to_rig(context, cp, rig, skeleton, start)
+            if not queued:
+                remove_action(skeleton)
+            ad = rig.animation_data_create()
+            enabled = ad.use_nla
+            try:
+                if queued:
+                    ad.use_nla = False
+                action, last, samples, keys = bake_clip_to_rig(context, cp, rig, skeleton, start,
+                                                               keep_euler=keyed_euler_bones(rig) if queued else None)
+            finally:
+                ad.use_nla = enabled
             for weapon in held_weapons(skeleton):
                 key_weapon_offset(context, weapon, cp, skeleton, rig, action, frames)
             if self.set_range:
-                scene.frame_end = max(last, start + 1)
+                scene.frame_end = max(last, scene.frame_end if queued else start + 1)
             scene.frame_set(scene.frame_current)
             self.report({'INFO'}, f"{item.name}: baked to the IK RIG, {last - start + 1} frames, "
                                   f"{keys} keys instead of {samples} ({time.time() - t0:.1f} s){add}.")
@@ -2562,14 +2669,15 @@ class CS2_OT_anim_apply(bpy.types.Operator):
         if kind == 'RIG' and library_action(rig) is not None:
             restore_rig_pose(rig)
             resume_weapon_follow(context, rig, keep_world=False)
-        action, last = bake_clip_to_skeleton(context, cp, skeleton, start)
+        action, last = bake_clip_to_skeleton(context, cp, skeleton, start,
+                                              keep_euler=keyed_euler_bones(skeleton) if queued else ())
         if kind != 'PLAIN' or any(c.name in grip_constraint_names() for pb in skeleton.pose.bones for c in pb.constraints):
             mute_skeleton_constraints(skeleton, rig)
             skeleton[PREVIEW_ACTION_KEY] = action.name
         for weapon in held_weapons(skeleton):
             key_weapon_offset(context, weapon, cp, skeleton, skeleton, action, frames)
         if self.set_range:
-            scene.frame_end = max(last, start + 1)
+            scene.frame_end = max(last, scene.frame_end if queued else start + 1)
         scene.frame_set(scene.frame_current)
         extra = "  It plays on the skeleton: pick a frame and press Pose Rig From This Frame." if kind == 'RIG' else ""
         self.report({'INFO'}, f"{item.name}: {cp.frames} frames, {cp.clip.duration:.2f} s{add}.{extra}")
@@ -2641,6 +2749,12 @@ class CS2_OT_anim_stop(bpy.types.Operator):
 
     def execute(self, context):
         rig, skeleton = find_character(context)
+        owner = rig if library_action(rig) else skeleton
+        if any(timeline.clips(owner)):
+            remove_action(owner)
+            context.scene.frame_set(context.scene.frame_current)
+            self.report({'INFO'}, "Active animation removed. NLA clips are playing.")
+            return {'FINISHED'}
         if character_kind(rig, skeleton) == 'RIG' and library_action(rig) is not None:
             restore_rig_pose(rig)      # the pose the rig had before the clip
             for weapon in held_weapons(skeleton):
@@ -2649,6 +2763,36 @@ class CS2_OT_anim_stop(bpy.types.Operator):
             resume_weapon_follow(context, rig, keep_world=False)
         end_preview(skeleton, keep_weapon_pose=False)
         self.report({'INFO'}, "Animation removed.")
+        return {'FINISHED'}
+
+
+class CS2_OT_anim_remove_last(bpy.types.Operator):
+    """Remove only the top agent clip from the NLA stack"""
+    bl_idname = "cs2_anim.remove_last"
+    bl_label = "Remove Last Clip"
+    bl_options = {'UNDO'}
+
+    def execute(self, context):
+        rig, skeleton = find_character(context)
+        owner = timeline_owner(rig, skeleton)
+        clips = list(timeline.clips(owner))
+        if not clips or owner.animation_data.use_tweak_mode:
+            self.report({'WARNING'}, "Select an agent with NLA clips and exit Tweak Mode.")
+            return {'CANCELLED'}
+        track, strip = clips[-1]
+        action = strip.action
+        track.strips.remove(strip)
+        if not track.strips:
+            owner.animation_data.nla_tracks.remove(track)
+        if not action.users:
+            bpy.data.actions.remove(action)
+        if len(clips) == 1 and not owner.animation_data.action:
+            if owner != skeleton:
+                restore_rig_pose(owner)
+                resume_weapon_follow(context, rig, keep_world=False)
+            else:
+                end_preview(skeleton, keep_weapon_pose=False)
+        context.scene.frame_set(context.scene.frame_current)
         return {'FINISHED'}
 
 
@@ -2758,6 +2902,25 @@ class CS2_OT_weapon_reset_grip(bpy.types.Operator):
 # UI
 # ----------------------------------------------------------------------------------------------
 
+def draw_timeline(layout, context):
+    """Shared by the sidebar list and the browser's cs2_anim.apply call."""
+    scene = context.scene
+    col = layout.column(align=True)
+    col.prop(scene, "cs2_anim_placement", text="Placement")
+    if scene.cs2_anim_placement == 'FRAME':
+        col.prop(scene, "cs2_anim_start_frame")
+    if scene.cs2_anim_placement != 'REPLACE':
+        col.prop(scene, "cs2_anim_blend_frames")
+    rig, skeleton = find_character(context)
+    if skeleton:
+        clips = list(timeline.clips(timeline_owner(rig, skeleton)))
+        if clips:
+            strip = clips[-1][1]
+            row = col.row(align=True)
+            row.label(text=f"{len(clips)} · {strip.frame_start:g}–{strip.frame_end:g}  {strip.name}", icon='NLA')
+            row.operator(CS2_OT_anim_remove_last.bl_idname, text="", icon='X')
+
+
 class VIEW3D_PT_cs2_anim_library(bpy.types.Panel):
     bl_label = "Animation Library (CS2)"
     bl_idname = "VIEW3D_PT_cs2_anim_library"
@@ -2778,6 +2941,7 @@ class VIEW3D_PT_cs2_anim_library(bpy.types.Panel):
             kind = character_kind(rig, skeleton)
             box.label(text=f"{skeleton.name.split('/')[-1].split('.vmdl')[0]}  ({ {'RIG': 'IK RIG', 'BASIC': 'Basic IK', 'PLAIN': 'no rig'}[kind]})", icon='ARMATURE_DATA')
 
+        draw_timeline(layout, context)
         row = layout.row()
         row.scale_y = 1.3
         row.operator("cs2_anim.browser", text="Animation Browser", icon='WINDOW')
@@ -2838,6 +3002,7 @@ classes = (
     CS2_OT_anim_apply,
     CS2_OT_anim_pose_from_frame,
     CS2_OT_anim_stop,
+    CS2_OT_anim_remove_last,
     CS2_OT_weapon_attach,
     CS2_OT_weapon_detach,
     CS2_OT_weapon_reset_grip,
@@ -2861,6 +3026,13 @@ def register():
     wm.cs2_anim_search = bpy.props.StringProperty(
         name="Search", description="Words to look for in every category (e.g. 'ak walk', 'death', 'celebrate')",
         options={'TEXTEDIT_UPDATE'}, update=on_filter_change)
+    scene = bpy.types.Scene
+    scene.cs2_anim_placement = bpy.props.EnumProperty(name="Placement", items=timeline.PLACEMENTS, options=set())
+    scene.cs2_anim_start_frame = bpy.props.IntProperty(name="Start Frame", default=1, min=-1048574,
+                                                       max=1048574, options=set())
+    scene.cs2_anim_blend_frames = bpy.props.IntProperty(
+        name="Blend Frames", default=6, min=0, soft_max=60, options=set(),
+        description="Crossfade where clips overlap, including the return to an underlying clip. Zero cuts directly")
     from . import cs2_browser, cs2_scene, cs2_skins
     cs2_browser.register()
     cs2_scene.register()
@@ -2881,5 +3053,8 @@ def unregister():
     del wm.cs2_anim_category
     del wm.cs2_anim_clip_index
     del wm.cs2_anim_clips
+    del bpy.types.Scene.cs2_anim_placement
+    del bpy.types.Scene.cs2_anim_start_frame
+    del bpy.types.Scene.cs2_anim_blend_frames
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

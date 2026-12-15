@@ -487,9 +487,26 @@ def skin_meshes(weapon):
     for ob in ([weapon] if weapon.type == 'MESH' else weapon.children_recursive):
         if ob.type != 'MESH':
             continue
-        n = ob.name.lower()
-        (legacy if "legacy" in n else hd).append(ob)
+        name = (ob.name + " " + ob.data.name).lower()
+        if ".eholster" in name:
+            continue
+        (legacy if "legacy" in name else hd).append(ob)
     return hd, legacy
+
+
+def _show_model(hd, legacy, targets):
+    """Keep the visible part active when changing mesh generation."""
+    layer = bpy.context.view_layer
+    active = layer.objects.active
+    switch = active in hd + legacy and active not in targets
+    for ob in hd + legacy:
+        ob.hide_render = ob.hide_viewport = ob not in targets
+    if switch and bpy.context.mode == 'OBJECT':
+        layer.update()
+        replacement = next((ob for ob in targets if ob.name in layer.objects and not ob.hide_get()), None)
+        if replacement:
+            replacement.select_set(True)
+            layer.objects.active = replacement
 
 
 class Graph:
@@ -914,22 +931,34 @@ def apply_skin(weapon, kit):
         note = "This skin is made for the CS2 model (body_hd) - the pattern may not fit this mesh."
     global last_note
     last_note = note
+    # Prepare first: a missing texture must not remove the previous finish.
+    prepared = []
+    try:
+        for ob in targets:
+            bases = [base_material(s.material) or s.material for s in ob.material_slots]
+            indices = [i for i, mat in enumerate(bases) if paints_slot(mat, ci)]
+            if not indices and ci and ci.get("target"):
+                indices = [i for i, mat in enumerate(bases) if paints_slot(mat, None)]
+            for i in indices:
+                prepared.append((ob, i, build_material(bases[i], kit, paint, ci, use_legacy, ob)))
+        if not prepared:
+            raise ValueError("No compatible material slots on this model")
+    except Exception:
+        for _, _, mat in prepared:
+            if not mat.users:
+                bpy.data.materials.remove(mat)
+        raise
+    raw = weapon.get(ORIGINAL_KEY)
+    visible = json.loads(raw).get("visible", {}) if raw else {}
     remove_skin(weapon, keep_props=True)
-    originals = {"materials": {}, "visible": {ob.name: [ob.hide_render, ob.hide_viewport] for ob in hd + legacy}}
-    for ob in hd + legacy:
-        # the CS2 and the CS:GO model overlap: only the one the kit is made for shows
-        show = ob in targets or not (hd and legacy)
-        ob.hide_render = not show
-        ob.hide_viewport = not show
+    originals = {"materials": {}, "visible": visible or {ob.name: [ob.hide_render, ob.hide_viewport] for ob in hd + legacy}}
     for ob in targets:
         originals["materials"][ob.name] = [s.material.name if s.material else "" for s in ob.material_slots]
-        slots = [s for s in ob.material_slots if paints_slot(s.material, ci)]
-        if not slots and ci and ci.get("target"):          # renamed materials
-            slots = [s for s in ob.material_slots if paints_slot(s.material, None)]
-        for slot in slots:
-            slot.material = build_material(slot.material, kit, paint, ci, use_legacy, ob)
         if model:
             ob[MODEL_KEY] = 'weapons/models/%s/' % model
+    for ob, i, material in prepared:
+        ob.material_slots[i].material = material
+    _show_model(hd, legacy, targets)
     weapon[ORIGINAL_KEY] = json.dumps(originals)
     weapon[SKIN_KEY] = kit
     if not weapon.is_property_set("cs2_skin_wear"):        # first skin: a fresh one within its range
@@ -955,8 +984,11 @@ def remove_skin(weapon, keep_props=False):
             if old.users == 0:
                 bpy.data.materials.remove(old)
         vis = originals.get("visible", {}).get(ob.name)
-        if vis is not None and not keep_props:
+        if vis is not None and not keep_props and not (hd and legacy):
             ob.hide_render, ob.hide_viewport = vis
+    if not keep_props and hd and legacy:
+        # Older scenes may have recorded the previous kit's legacy visibility.
+        _show_model(hd, legacy, hd)
     if ORIGINAL_KEY in weapon:
         del weapon[ORIGINAL_KEY]
     if not keep_props and SKIN_KEY in weapon:
@@ -1072,13 +1104,14 @@ class CS2_OT_skin_remove(bpy.types.Operator):
     bl_label = "Remove Skin"
     bl_options = {'REGISTER', 'UNDO'}
 
-    @classmethod
-    def poll(cls, context):
-        w = selected_weapon(context)
-        return w is not None and bool(skin_of(w))
+    weapon: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     def execute(self, context):
-        remove_skin(selected_weapon(context))
+        target = context.scene.objects.get(self.weapon) if self.weapon else selected_weapon(context)
+        if not target or not skin_of(target):
+            self.report({'WARNING'}, "Select a model with a skin")
+            return {'CANCELLED'}
+        remove_skin(target)
         return {'FINISHED'}
 
 
@@ -1086,9 +1119,10 @@ class CS2_OT_skin_browser(bpy.types.Operator):
     """Choose a skin for the selected weapon in the browser (icons from the game)"""
     bl_idname = "cs2_skin.browser"
     bl_label = "Choose Skin"
+    weapon: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     def execute(self, context):
-        weapon = selected_weapon(context)
+        weapon = context.scene.objects.get(self.weapon) if self.weapon else selected_weapon(context)
         if weapon is None:
             self.report({'WARNING'}, "Select a weapon.")
             return {'CANCELLED'}
@@ -1321,6 +1355,7 @@ class CS2_OT_skin_export_ae(bpy.types.Operator):
     bl_options = {'REGISTER'}
 
     filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    weapon: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     filter_glob: bpy.props.StringProperty(default="*.glb;*.obj", options={'HIDDEN'})
     file_format: bpy.props.EnumProperty(
         name="Format",
@@ -1333,12 +1368,12 @@ class CS2_OT_skin_export_ae(bpy.types.Operator):
                                       description="Export the weapon at the world origin instead of where it is "
                                                   "(off: it lines up with a camera exported to After Effects)")
 
-    @classmethod
-    def poll(cls, context):
-        return selected_weapon(context) is not None
-
     def invoke(self, context, event):
-        weapon = selected_weapon(context)
+        weapon = context.scene.objects.get(self.weapon) if self.weapon else selected_weapon(context)
+        if weapon is None:
+            self.report({'WARNING'}, "Select a weapon.")
+            return {'CANCELLED'}
+        self.weapon = weapon.name
         kit = skin_of(weapon) or "noskin"
         name = _safe_name(f"{weapon.name.split('/')[-1].split('.vmdl_c')[0]}_{kit}")
         folder = os.path.dirname(bpy.data.filepath) if bpy.data.filepath else os.path.expanduser("~")
@@ -1347,7 +1382,7 @@ class CS2_OT_skin_export_ae(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
     def execute(self, context):
-        weapon = selected_weapon(context)
+        weapon = context.scene.objects.get(self.weapon) if self.weapon else selected_weapon(context)
         if weapon is None:
             self.report({'WARNING'}, "Select a weapon.")
             return {'CANCELLED'}
@@ -1360,17 +1395,17 @@ class CS2_OT_skin_export_ae(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw_skin_box(layout, context):
+def draw_skin_box(layout, context, weapon=None):
     """Skin of the selected weapon, drawn right under the weapon picker of the main panel
     (records 23.10: the skins were far down the list from the weapons)."""
-    weapon = selected_weapon(context)
+    weapon = weapon or selected_weapon(context)
     box = layout.box()
     if weapon is None:
         box.label(text="Skin: select a weapon", icon='BRUSH_DATA')
         return
     row = box.row()
     row.scale_y = 1.25
-    row.operator(CS2_OT_skin_browser.bl_idname, icon='BRUSH_DATA')
+    row.operator(CS2_OT_skin_browser.bl_idname, icon='BRUSH_DATA').weapon = weapon.name
     kit = skin_of(weapon)
     if not kit:
         return
@@ -1380,13 +1415,13 @@ def draw_skin_box(layout, context):
     info = _catalog.get("kits", {}).get(kit, {}) if _catalog else {}
     row = box.row(align=True)
     row.label(text=info.get("title", kit), icon='MATERIAL')
-    row.operator(CS2_OT_skin_remove.bl_idname, text="", icon='X')
+    row.operator(CS2_OT_skin_remove.bl_idname, text="", icon='X').weapon = weapon.name
     col = box.column(align=True)
     col.prop(weapon, "cs2_skin_wear", slider=True, text=f"Wear: {wear_name(weapon.cs2_skin_wear)}")
     if info:
         col.label(text=f"Range of this skin: {info['wear_min']:.2f} - {info['wear_max']:.2f}")
     box.prop(weapon, "cs2_skin_seed")
-    box.operator(CS2_OT_skin_export_ae.bl_idname, text="Export For After Effects", icon='EXPORT')
+    box.operator(CS2_OT_skin_export_ae.bl_idname, text="Export For After Effects", icon='EXPORT').weapon = weapon.name
 
 
 classes = (CS2_OT_skin_apply, CS2_OT_skin_remove, CS2_OT_skin_browser, CS2_OT_skin_export_ae)

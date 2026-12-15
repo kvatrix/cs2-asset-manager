@@ -21,12 +21,14 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 
 from . import cs2_anim as anim
+from . import cs2_vm_slots as slots
 from .cod_anim import SECTION as BO2, MW2_SECTION as MW2
 
 SECTIONS = (("CS2", "Counter-Strike 2"), ("BO2", "Black Ops 2"), ("MW2", "Modern Warfare 2"))
 SKIN_PREFIX = "skin:"
 GLOVES = "viewmodel_gloves"
 SLEEVES = "viewmodel_sleeves"
+MODEL_TABS = ("CS2 · New", "CS:GO · Legacy")
 
 
 def section_of(category):
@@ -401,8 +403,10 @@ class Browser:
         self.skin_title = ""
         self.skin_entries = []       # ("skin:<kit>", name, rarity)
         self.skin_categories = []
+        self.skin_models = {}
         self.skin_icons = {}         # kit -> cached icon file
         self.picker_scene = 0
+        self.picker_vm = None
         self.picker_window = 0
         self.grid_height = 0
         self.icon_want = []
@@ -431,7 +435,10 @@ class Browser:
     def refilter(self):
         words = self.search.lower().split()
         entries = self.section_entries()
-        if words:
+        if self.section == "SKINS" and not self.wearable and self.category in MODEL_TABS:
+            entries = [e for e in entries if self.skin_models.get(e[0]) == self.category]
+            self.shown = [e for e in entries if all(w in (e[1] + " " + e[2]).lower() for w in words)]
+        elif words:
             self.shown = [e for e in entries if all(w in (e[1] + " " + e[2]).lower() for w in words)]
         elif self.category == "All":
             self.shown = list(entries)
@@ -652,7 +659,7 @@ def draw_browser():
     if row:
         rows.append(row)
     y = top - head_h - pad
-    active = None if b.search else b.category
+    active = None if b.search and b.category not in MODEL_TABS else b.category
     for row in rows:
         x = pad
         for name, w in row:
@@ -674,7 +681,7 @@ def draw_browser():
         from . import cs2_vm_gloves
         scene = next((sc for sc in bpy.data.scenes if sc.session_uid == b.picker_scene), None)
         if scene:
-            vm = scene.cs2_vm
+            vm = slots.active(scene)
             applied = SKIN_PREFIX + (vm.sleeves if b.skin_class == SLEEVES else cs2_vm_gloves.current_key(vm))
     elif b.section == "SKINS":
         weapon = bpy.data.objects.get(b.skin_weapon)
@@ -1036,7 +1043,8 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
             kind, val = h
             if kind == 'tab':
                 b.category = val
-                b.search = ""
+                if val not in MODEL_TABS:
+                    b.search = ""
                 b.refilter()
             elif kind == 'section' and val != b.section:
                 b.section = val
@@ -1126,7 +1134,7 @@ def _load_thumbs():
 def _skin_info(kit):
     from . import cs2_skins
     k = cs2_skins.catalog()["kits"].get(kit, {})
-    return f"wear {k.get('wear_min', 0):.2f} - {k.get('wear_max', 1):.2f}" + ("   ·   CS:GO model" if k.get("legacy") else "")
+    return MODEL_TABS[bool(k.get("legacy"))] + f"   ·   wear {k.get('wear_min', 0):.2f} - {k.get('wear_max', 1):.2f}"
 
 
 def _decode_icons():
@@ -1156,7 +1164,10 @@ def open_wearable(context, kind, entries, icons):
     b = _browser
     b.picker_window = context.window.as_pointer()
     b.picker_scene = context.scene.session_uid
+    vm = slots.active(context.scene)
+    b.picker_vm = (vm.path_from_id(), vm.root.session_uid if vm.root else 0)
     b.skin_class = kind
+    b.skin_models.clear()
     b.skin_title = "Sleeves" if kind == SLEEVES else "Gloves"
     b.skin_entries = [(SKIN_PREFIX + key, title, family) for key, title, family in entries]
     b.skin_categories = list(dict.fromkeys(row[2] for row in entries))
@@ -1181,10 +1192,14 @@ def open_skins(context, weapon_name, cls):
         b.pending, b.hover, b.message, b.icon_want = None, None, "", []
     b.skin_class = cls
     b.skin_title = cat["weapons"][cls]["title"]
-    b.skin_entries = [(SKIN_PREFIX + k, cat["kits"][k]["title"], cs2_skins.item_rarity(cat["kits"][k]["rarity"], cls))
-                      for k in cat["weapons"][cls]["kits"]]
+    kits = cat["kits"]
+    keys = sorted(cat["weapons"][cls]["kits"], key=lambda k: (kits[k]["legacy"], kits[k]["title"].casefold()))
+    b.skin_models = {SKIN_PREFIX + k: MODEL_TABS[kits[k]["legacy"]] for k in keys}
+    b.skin_entries = [(SKIN_PREFIX + k, kits[k]["title"], cs2_skins.item_rarity(kits[k]["rarity"], cls))
+                      for k in keys]
     present = {e[2] for e in b.skin_entries}
-    b.skin_categories = [title for _key, title in cs2_skins.RARITIES if title in present]
+    b.skin_categories = [title for title in MODEL_TABS if title in b.skin_models.values()]
+    b.skin_categories.extend(title for _key, title in cs2_skins.RARITIES if title in present)
     b.section = "SKINS"
     b.category = "All"
     b.search = ""
@@ -1205,6 +1220,11 @@ def _apply_pending():
         win = _find_window(b.picker_window)
         if not win or win.scene.session_uid != b.picker_scene:
             b.message, b.message_time = f"Reopen {b.skin_title} in the current scene", time.time()
+            _redraw_browser()
+            return None
+        vm = slots.active(win.scene)
+        if b.picker_vm != (vm.path_from_id(), vm.root.session_uid if vm.root else 0):
+            b.message, b.message_time = f"Reopen {b.skin_title} for this Viewmodel", time.time()
             _redraw_browser()
             return None
         area = next((a for a in win.screen.areas if a.type == 'VIEW_3D'), None)

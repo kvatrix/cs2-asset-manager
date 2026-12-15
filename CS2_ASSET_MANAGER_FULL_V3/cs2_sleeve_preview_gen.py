@@ -1,35 +1,20 @@
-"""Offline Cycles thumbnails for the local Viewmodel sleeve picker.
+"""Offline Cycles thumbnails for the Viewmodel sleeve picker.
 
 blender --factory-startup --background --disable-autoexec --python-exit-code 1
-        --python cs2_sleeve_preview_gen.py [-- NONE sleeve_ctm_fbi ...]
+        --python cs2_sleeve_preview_gen.py -- --assets D:/3d_cs2 [NONE sleeve_ctm_fbi ...]
 """
-import json
+import argparse
 from math import radians
 from pathlib import Path
 import sys
 
+import addon_utils
 import bpy
 from mathutils import Matrix, Vector
 
 
 ADDON = Path(__file__).resolve().parent
 OUTPUT = ADDON / 'previews' / 'sleeves'
-
-
-def sources():
-    # Mirror cs2_viewmodel._sleeves_path and _sleeves without registering the add-on.
-    prefs = json.loads((ADDON / 'addon_prefs.json').read_text(encoding='utf-8-sig'))
-    arms = Path(prefs['gloves_base_path'])
-    models = {'NONE': arms / 'bare_arms' / 'v_bare_arms.gltf'}
-    for root in (arms, arms.parent / '1 view' / 'Arms', arms.parent.parent / '1 view' / 'Arms'):
-        if any((root / side / 'Sleeves').is_dir() for side in ('CT', 'T')):
-            for side in ('CT', 'T'):
-                for path in sorted((root / side / 'Sleeves').glob('*/*.gltf')):
-                    models[path.stem] = path
-            break
-    if len(models) == 1:
-        raise FileNotFoundError(f"No local sleeves found for {arms}")
-    return models
 
 
 def studio():
@@ -72,12 +57,13 @@ def bounds(points):
     return (Vector([min(a) for a in axes]), Vector([max(a) for a in axes]))
 
 
-def arrange(scene, path):
-    result = bpy.ops.import_scene.gltf(filepath=str(path), bone_heuristic='BLENDER',
-                                       disable_bone_shape=True)
+def arrange(scene, addon, key, path):
+    result = addon.import_gltf(str(path), bone_heuristic='BLENDER')
     if 'FINISHED' not in result:
         raise RuntimeError(f"Could not import {path}")
     mesh, = [o for o in bpy.context.selected_objects if o.type == 'MESH']
+    addon.cs2_viewmodel.sleeves.apply_material(mesh, path, key)
+    modern = mesh.get('cs2_game_limb')
     # Use the bind mesh, including for bare arms which import with an active clip.
     mesh.parent = None
     mesh.modifiers.clear()
@@ -85,34 +71,47 @@ def arrange(scene, path):
     scene.collection.objects.link(other)
     bare = path.stem == 'v_bare_arms'
     halves = []
-    top_roll = 205 if path.stem == 'sleeve_ctm_fbi' else 150
-    for obj, side, roll in [(mesh, 1, top_roll), (other, -1, 127)]:
-        # Split on bind-space Z as in _hand_controls. Masks preserve normals,
+    rolls = (205 if key.startswith('sleeve_ctm_fbi') else 150, 127)
+    tilt = -23 if bare else -30
+    if '_watch_' in key or key.startswith('sleeve_tm_phoenix'):
+        rolls, tilt = (240, 340), -14
+    elif key.startswith(('sleeve_tm_leet_', 'sleeve_tm_jungle_raider_')) and not key.endswith(('variantc', 'variante')):
+        rolls, tilt = (240, 90), -14
+    unit = 1 if modern else .0254
+    for obj, side, roll in zip((mesh, other), (1, -1), rolls):
+        # Split as in _hand_controls. Masks preserve normals,
         # UVs and the additional SWAT equipment material.
-        verts = [v for v in obj.data.vertices if v.co.z * side > 0]
+        verts = [v for v in obj.data.vertices if v.co[0 if modern else 2] * side > 0]
+        if not verts:
+            obj.hide_render = True  # Jungle arm pad is left-only.
+            continue
         group = obj.vertex_groups.new(name='Preview')
         group.add([v.index for v in verts], 1., 'REPLACE')
         mask = obj.modifiers.new('Preview', 'MASK')
         mask.vertex_group = group.name
         # Align the elbow-to-wrist axis horizontally, then turn the cuff
         # towards the camera. The two rolls reveal opposite sides of the cloth.
-        along = Vector((0, 7.02, side * 7.53)).normalized()
-        across = Vector((1, 0, 0))
+        if modern:
+            along = Vector((side * .159, -.083, -.217)).normalized()
+            across = Vector((0, -1, 0))
+            across = (across - along * along.dot(across)).normalized()
+        else:
+            along = Vector((0, 7.02, side * 7.53)).normalized()
+            across = Vector((1, 0, 0))
         basis = Matrix((along, across, along.cross(across)))
-        tilt = Matrix.Rotation(radians(-23 if bare else -30), 3, 'Y')
-        rotation = tilt @ Matrix.Rotation(radians(roll), 3, 'X') @ basis
+        rotation = Matrix.Rotation(radians(tilt), 3, 'Y') @ Matrix.Rotation(radians(roll), 3, 'X') @ basis
         points = [rotation @ v.co for v in verts]
         low, high = bounds(points)
         halves.append((obj, rotation, points, (low + high) / 2, high - low))
 
-    width = sum(size.y for *_, size in halves) / 2
+    width = sum(size.y for *_, size in halves) / len(halves)
     diagonal = Matrix.Rotation(radians(44), 3, 'Z')
     framed = []
     for sign, (obj, rotation, points, center, size) in zip((1, -1), halves):
-        offset = Vector((-.025 * size.x, .52 * width, -.15 * width)) * sign
-        obj.matrix_world = (Matrix.Scale(.0254, 4) @ diagonal.to_4x4()
+        offset = Vector((-.025 * size.x, .52 * width, -.15 * width)) * sign if len(halves) > 1 else Vector()
+        obj.matrix_world = (Matrix.Scale(unit, 4) @ diagonal.to_4x4()
                             @ Matrix.Translation(offset - center) @ rotation.to_4x4())
-        framed.extend(diagonal @ (p - center + offset) * .0254 for p in points)
+        framed.extend(diagonal @ (p - center + offset) * unit for p in points)
     low, high = bounds(framed)
     scene.camera.location = (low + high) / 2 + Vector((0, 0, 2))
     scene.camera.data.ortho_scale = max((high - low)[:2]) * 1.10
@@ -122,15 +121,31 @@ def main():
     if not bpy.app.background or bpy.data.filepath or '--factory-startup' not in sys.argv:
         raise RuntimeError("Run in a separate factory-startup background Blender without a scene")
     sys.dont_write_bytecode = True
-    models = sources()
-    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    selected = {key: models[key] for key in args} if args else models
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--assets', type=Path)
+    parser.add_argument('--cache', type=Path)
+    parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('keys', nargs='*')
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+    sys.path.insert(0, str(ADDON.parent))
+    addon = addon_utils.enable(ADDON.name, default_set=True)
+    prefs = addon.get_addon_preferences()
+    if args.assets:
+        prefs.gloves_base_path = str(args.assets / 'no anims' / 'arms')
+        prefs.agent_base_path = str(args.assets / 'no anims' / 'characters no anim' / 'characters' / 'models')
+    if args.cache:
+        prefs.game_cache = str(args.cache.resolve())
+    prefs.asset_source = 'AUTO'
+    vm = addon.cs2_viewmodel
+    vm.refresh_sleeves()
+    selected = args.keys or [k for k, _, _ in vm._sleeve_items]
     scene = studio()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    for key, path in selected.items():
+    args.output.mkdir(parents=True, exist_ok=True)
+    for key in selected:
+        path = vm._sleeve_path(key) if key != 'NONE' else addon.game_assets.bare_arms()
         before = set(bpy.data.objects)
-        arrange(scene, path)
-        scene.render.filepath = str(OUTPUT / f'{key}.png')
+        arrange(scene, addon, key, path)
+        scene.render.filepath = str(args.output.resolve() / f'{key}.png')
         if 'FINISHED' not in bpy.ops.render.render(write_still=True):
             raise RuntimeError(f"Could not render {key}")
         bpy.data.batch_remove(ids=set(bpy.data.objects) - before)
