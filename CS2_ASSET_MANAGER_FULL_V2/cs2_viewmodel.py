@@ -1,0 +1,713 @@
+"""First-person glTF assemblies in the current Blender camera."""
+from pathlib import Path
+import sys
+
+import bpy
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, PointerProperty, StringProperty
+from mathutils import Matrix
+
+from . import cs2_anim, cs2_skins, cs2_vm_motion as motion, cs2_vm_clips as clips
+from . import cs2_vm_gloves as gloves, cs2_vm_fx as fx
+
+
+def _addon():
+    return sys.modules[__package__]
+
+
+def _arms_path():
+    return Path(bpy.path.abspath(cs2_anim.prefs().gloves_base_path))
+
+
+def _sleeves_path():
+    arms = _arms_path()
+    for path in (arms, arms.parent / '1 view' / 'Arms', arms.parent.parent / '1 view' / 'Arms'):
+        if any((path / side / 'Sleeves').is_dir() for side in ('CT', 'T')):
+            return path
+    return arms
+
+
+def _sleeves():
+    root = _sleeves_path()
+    items = [('NONE', "None", "Bare forearms")]
+    for side in ('CT', 'T'):
+        for path in sorted((root / side / 'Sleeves').glob('*/*.gltf')):
+            title = path.parent.name
+            if path.stem.endswith('_variantf'):
+                title += " F"
+            items.append((path.stem, f"{side} / {title}", str(path.relative_to(root))))
+    return items
+
+
+def _camera(context):
+    space = context.space_data
+    if space and space.type == 'VIEW_3D' and space.region_3d and space.region_3d.view_perspective == 'CAMERA':
+        if space.camera and space.camera.type == 'CAMERA':
+            return space.camera
+    return context.scene.camera
+
+
+def _target(context):
+    return context.scene.cs2_vm.camera or _camera(context)
+
+
+def _hands_path(glove_id):
+    folder = 'glove_hardknuckle' if glove_id == 'glove_hardknuckle_black' else glove_id
+    return _arms_path() / folder / f"v_{glove_id}.gltf"
+
+
+def _paths(vm):
+    addon = _addon()
+    fn = addon.get_knife_file_path if vm.model.startswith('knife_') else addon.get_weapon_file_path
+    paths = [Path(bpy.path.abspath(fn(vm.model))), _hands_path(vm.gloves)]
+    if vm.sleeves != 'NONE':
+        rel = next((p for key, _, p in _sleeve_items if key == vm.sleeves), None)
+        if not rel:
+            raise ValueError("Select an available sleeve set")
+        paths.append(_sleeves_path() / rel)
+    for path in paths:
+        if not path.is_file():
+            raise ValueError(f"Missing asset: {path}")
+    return paths
+
+
+def _empty(collection, name, parent=None):
+    obj = bpy.data.objects.new(name, None)
+    collection.objects.link(obj)
+    obj.empty_display_size = 0.015
+    obj.parent = parent
+    return obj
+
+
+def _drive(obj, prop, index, expression, inputs):
+    obj.driver_remove(prop, index)
+    driver = obj.driver_add(prop, index).driver
+    for name, owner, path in inputs:
+        variable = driver.variables.new()
+        variable.name = name
+        target = variable.targets[0]
+        target.id_type = owner.id_type
+        target.id = owner
+        target.data_path = path
+    driver.expression = expression
+
+
+def _bind(scene, vm, camera):
+    # Separate location and rotation constraints avoid inheriting camera/parent scale.
+    for kind in ('COPY_LOCATION', 'COPY_ROTATION'):
+        con = vm.root.constraints.get(kind) or vm.root.constraints.new(kind)
+        con.name = kind
+        con.target = camera
+    # Match the 4:3 reference horizontal FOV by scaling only the camera plane.
+    # Native simple drivers also evaluate in a reopened file with auto-exec off.
+    data = camera.data
+    vertical = data.sensor_fit == 'VERTICAL'
+    sensor = 'sensor_height' if vertical else 'sensor_width'
+    inputs = [('fov', vm.root, '["FOV"]'), ('lens', data, 'lens'), ('sensor', data, sensor)]
+    inputs += [(name, scene, 'render.' + prop) for name, prop in (
+        ('rx', 'resolution_x'), ('ry', 'resolution_y'), ('px', 'pixel_aspect_x'), ('py', 'pixel_aspect_y'))]
+    ratio = '(rx*px/(ry*py))'
+    fit = ratio if vertical else (f'min(1,{ratio})' if data.sensor_fit == 'AUTO' else '1')
+    expression = f'sensor*{fit}/(2*lens*tan(fov*0.00872664626)*max(1,0.75*{ratio}))'
+    projection = vm.motion.parent
+    for index in (0, 1):
+        _drive(projection, 'scale', index, expression, inputs)
+    vm.bound = camera
+    motion.clear_history()
+
+
+PLACEMENT = (('FOV', 68., 35., 110.), ('Offset X', 2.5, -12., 12.),
+             ('Offset Y', 0., -12., 24.), ('Offset Z', -1.5, -12., 12.))
+
+
+def _controls(scene, vm, collection, camera):
+    root = _empty(collection, "VM • Camera")
+    for name, default, low, high in PLACEMENT:
+        root[name] = default
+        root.id_properties_ui(name).update(min=low, max=high, default=default,
+                                          description="Reference angle in degrees" if name == 'FOV'
+                                          else "Model units: X right, Y forward, Z up")
+    root['Left Hand'] = False
+    projection = _empty(collection, "VM • FOV", root)
+    bob = _empty(collection, "VM • Motion", projection)
+    mirror = _empty(collection, "VM • Side", bob)
+    _drive(mirror, 'scale', 0, '1-2*left', [('left', root, '["Left Hand"]')])
+    offset = _empty(collection, "VM • Offset", mirror)
+    for i, axis in enumerate('XZY'):
+        sign = '-' if axis == 'Y' else ''
+        _drive(offset, 'location', i, sign + 'value*0.0254/units',
+               [('value', root, f'["Offset {axis}"]'), ('units', scene, 'unit_settings.scale_length')])
+    # glTF import: forward -Y and up +Z. Blender's local camera looks down -Z.
+    offset.rotation_euler = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0))).to_euler()
+    vm.root, vm.motion, vm.offset, vm.collection = root, bob, offset, collection
+    _bind(scene, vm, camera)
+
+
+def _import_part(path, collection, parent):
+    before = set(bpy.data.objects)
+    # All armatures need the same bone axes. TEMPERANCE derives a different
+    # basis for hands with fingers, hands with props and sleeve-only skeletons.
+    if 'FINISHED' not in _addon().import_gltf(str(path), bone_heuristic='BLENDER'):
+        raise ValueError(f"Import failed: {path.name}")
+    objects = set(bpy.data.objects) - before
+    arm = next((o for o in objects if o.type == 'ARMATURE'), None)
+    if arm is None or not any(o.type == 'MESH' for o in objects):
+        raise ValueError(f"No rigged mesh in {path.name}")
+    for obj in objects:
+        if obj.parent is None:
+            obj.parent = parent
+        if collection not in obj.users_collection:
+            collection.objects.link(obj)
+        for coll in tuple(obj.users_collection):
+            if coll != collection:
+                coll.objects.unlink(obj)
+    return arm
+
+
+def _idle(arm, path):
+    ad = arm.animation_data
+    if not ad or not cs2_anim.is_weapon_armature(arm):
+        raise ValueError(f"No first-person skeleton in {path.name}")
+    strip = next((s for t in ad.nla_tracks for s in t.strips
+                  if s.action and s.action.name.split('.')[0] == 'firstperson_idle'), None)
+    if not strip and not (ad.action and ad.action.name.split('.')[0] == 'firstperson_idle'):
+        raise ValueError(f"No firstperson_idle in {path.name}")
+    # Leave all the other imported clips in their original muted NLA tracks.
+    if strip:
+        ad.action = strip.action
+        ad.action_slot = strip.action_slot
+    ad.use_nla = True
+    for track in ad.nla_tracks:
+        track.mute = True
+    arm[cs2_anim.MODEL_PATH_KEY] = str(path)
+    hd, legacy = cs2_skins.skin_meshes(arm)
+    if hd:
+        for mesh in legacy:
+            mesh.hide_viewport = mesh.hide_render = True
+    for mesh in hd:
+        if '.eholster' in mesh.name:
+            mesh.hide_viewport = mesh.hide_render = True
+
+
+def _follow(arm, rig):
+    arm.animation_data_clear()
+    for bone in arm.pose.bones:
+        bone.matrix_basis = Matrix.Identity(4)
+        if bone.name in rig.pose.bones:
+            con = bone.constraints.new('COPY_TRANSFORMS')
+            con.target = rig
+            con.subtarget = bone.name
+            con.owner_space = con.target_space = 'POSE'
+
+
+def _hands(vm):
+    for part in vm.parts:
+        obj = part.object
+        if obj and obj.type == 'MESH' and obj.parent != vm.rig and 'finger_index_0_l' in obj.vertex_groups:
+            return obj
+    return None
+
+
+def _glove_id(mesh):
+    if not mesh:
+        return ''
+    return mesh.get('cs2_vm_gloves') or mesh.name.split('.vmdl_c')[0].split('/')[-1].removeprefix('v_')
+
+
+def _hand_controls(root, meshes):
+    """Two independent, keyable masks on the hands and matching sleeve meshes."""
+    for side in ('Left', 'Right'):
+        if f'Hide {side}' not in root:
+            root[f'Hide {side}'] = False
+    # glTF import can leave an evaluated copy from before the custom properties existed.
+    root.update_tag()
+    for mesh in meshes:
+        # The paired v_arms and sleeve meshes are separated along local Z in
+        # bind space, including Heavy (whose right sleeve has no hand bone).
+        for side, sign, other in (('Left', 1, 'Right'), ('Right', -1, 'Left')):
+            name = 'VM • Hide ' + side
+            if mesh.modifiers.get(name):
+                continue
+            indices = [v.index for v in mesh.data.vertices if (v.co.z >= 0) == (sign > 0)]
+            group = mesh.vertex_groups.new(name=name)
+            group.add(indices, 1., 'REPLACE')
+            mask = mesh.modifiers.new(name, 'MASK')
+            mask.vertex_group = group.name
+            mask.invert_vertex_group = True
+            mask.show_expanded = False
+            for prop in ('show_viewport', 'show_render'):
+                _drive(mask, prop, -1, 'opposite if mirror else hide',
+                       [('mirror', root, '["Left Hand"]'), ('hide', root, f'["Hide {side}"]'),
+                        ('opposite', root, f'["Hide {other}"]')])
+
+
+def _select_model(context, rig):
+    obj = next((o for o in rig.children_recursive if o.type == 'MESH'
+                and not o.hide_viewport and not o.hide_render), None)
+    if obj and obj.name in context.view_layer.objects:
+        bpy.ops.object.select_all(action='DESELECT')
+        obj.select_set(True)
+        context.view_layer.objects.active = obj
+
+
+def _remove_objects(objects):
+    if objects:
+        bpy.data.batch_remove(ids=objects)
+
+
+def replace_gloves(context, vm, old, glove_id, skin):
+    """Swap only the hand mesh and its armature, retaining the shot and sleeves."""
+    path = _hands_path(glove_id)
+    if not path.is_file():
+        raise ValueError(f"Missing asset: {path}")
+    if context.mode != 'OBJECT':
+        raise ValueError("Switch to Object Mode to change the glove model")
+    before = set(bpy.data.objects)
+    selected, active = list(context.selected_objects), context.active_object
+    old_arm = old.parent
+    if not old_arm or not any(p.object == old_arm for p in vm.parts):
+        raise ValueError("The original arm rig is missing")
+    try:
+        arm = _import_part(path, vm.collection, vm.offset)
+        _follow(arm, vm.rig)
+        mesh = next(o for o in arm.children if o.type == 'MESH')
+        mesh['cs2_vm_gloves'] = glove_id
+        gloves.copy_settings(old, mesh)
+        _hand_controls(vm.root, [mesh])
+        if skin:
+            gloves.apply(mesh, glove_id, skin)
+        context.view_layer.update()
+        arm.hide_set(True)
+    except Exception:
+        _remove_objects(list(set(bpy.data.objects) - before))
+        raise
+    finally:
+        bpy.ops.object.select_all(action='DESELECT')
+        for obj in selected:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+    for part in vm.parts:
+        if part.object == old:
+            part.object = mesh
+        elif part.object == old_arm:
+            part.object = arm
+    if active == old:
+        context.view_layer.objects.active = mesh
+        mesh.select_set(True)
+    _remove_objects([old, old_arm])
+
+
+def _replace_sleeves(context, vm, path):
+    if context.mode != 'OBJECT':
+        raise ValueError("Switch to Object Mode to change sleeves")
+    hands = _hands(vm)
+    if not hands or not hands.parent or not vm.rig or not vm.collection or not vm.offset:
+        raise ValueError("Incomplete viewmodel")
+    arms = {p.object for p in vm.parts if p.object and p.object.type == 'ARMATURE'
+            and p.object not in {vm.rig, hands.parent}}
+    old = {p.object for p in vm.parts if p.object and (p.object in arms or p.object.parent in arms)}
+    before = set(bpy.data.objects)
+    selected, active = list(context.selected_objects), context.active_object
+    if path:
+        if not path.is_file():
+            raise ValueError(f"Missing sleeves: {path.name}")
+        try:
+            arm = _import_part(path, vm.collection, vm.offset)
+            _follow(arm, vm.rig)
+            meshes = [o for o in arm.children_recursive if o.type == 'MESH']
+            if not meshes:
+                raise ValueError("No sleeve meshes")
+            _hand_controls(vm.root, meshes)
+            context.view_layer.update()
+            arm.hide_set(True)
+        except Exception:
+            _remove_objects(list(set(bpy.data.objects) - before))
+            raise
+        finally:
+            bpy.ops.object.select_all(action='DESELECT')
+            for obj in selected:
+                obj.select_set(True)
+            context.view_layer.objects.active = active
+    for i in reversed(range(len(vm.parts))):
+        if vm.parts[i].object in old:
+            vm.parts.remove(i)
+    for obj in set(bpy.data.objects) - before:
+        vm.parts.add().object = obj
+    if active in old:
+        context.view_layer.objects.active = meshes[0] if path else hands
+        context.view_layer.objects.active.select_set(True)
+    _remove_objects(list(old))
+
+
+class CS2VM_OT_sleeves(bpy.types.Operator):
+    bl_idname = "cs2_vm.sleeves"
+    bl_label = "Choose Sleeves"
+    bl_description = "Browse sleeve previews or restore bare forearms"
+    bl_options = {'UNDO'}
+    key: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def execute(self, context):
+        from . import cs2_browser
+        vm = context.scene.cs2_vm
+        if not self.key:
+            _sleeve_items[:] = _sleeves()
+            entries, icons = [], {}
+            for key, title, _ in _sleeve_items:
+                side, _, name = title.partition(' / ')
+                entries.append((key, name or "Bare Forearms", side if name else "Bare"))
+                icons[key] = str(Path(__file__).parent / 'previews' / 'sleeves' / (key + '.png'))
+            return cs2_browser.open_wearable(context, cs2_browser.SLEEVES, entries, icons)
+        try:
+            rel = next((p for key, _, p in _sleeve_items if key == self.key), None)
+            if not rel:
+                raise ValueError("Unknown sleeve set")
+            if vm.root:
+                _replace_sleeves(context, vm, _sleeves_path() / rel if self.key != 'NONE' else None)
+            vm.sleeves = self.key
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def _draw_sleeves(layout, vm):
+    title = next((title for key, title, _ in _sleeve_items if key == vm.sleeves), "None")
+    row = layout.row(align=True)
+    row.operator("cs2_vm.sleeves", text="Sleeves: " + title, icon='FILE_IMAGE')
+    if vm.sleeves != 'NONE':
+        row.operator("cs2_vm.sleeves", text="", icon='X').key = 'NONE'
+
+
+def _build(context, vm, camera, paths):
+    scene = context.scene
+    before = set(bpy.data.objects)
+    selection, active = list(context.selected_objects), context.active_object
+    source = cs2_skins.skin_owner(active)
+    fresh = not vm.root
+    collection = bpy.data.collections.new("CS2 Viewmodel") if fresh else vm.collection
+    # Keep explicit references: duplicates in the same collection belong to the artist.
+    old = [part.object for part in vm.parts if part.object and part.object.type != 'EMPTY']
+    # Changing hands or sleeves should not rebuild the animation and skin owner.
+    reuse = vm.rig and Path(vm.rig.get(cs2_anim.MODEL_PATH_KEY, '')) == paths[0]
+    keep = {vm.rig, *vm.rig.children_recursive} if reuse else set()
+    retained = [obj for obj in old if obj in keep]
+    old = [obj for obj in old if obj not in keep]
+    if fresh:
+        scene.collection.children.link(collection)
+    try:
+        if fresh:
+            _controls(scene, vm, collection, camera)
+        if reuse:
+            rig = vm.rig
+        else:
+            rig = _import_part(paths[0], collection, vm.offset)
+            _idle(rig, paths[0])
+        limbs = []
+        for path in paths[1:]:
+            arm = _import_part(path, collection, vm.offset)
+            _follow(arm, rig)
+            limbs.extend(o for o in arm.children_recursive if o.type == 'MESH')
+        hands = limbs[0]
+        hands['cs2_vm_gloves'] = vm.gloves
+        previous = _hands(vm)
+        if previous and _glove_id(previous) == vm.gloves:
+            gloves.transfer(previous, hands, vm.gloves)
+        elif vm.glove_finish and gloves._compatible(vm.gloves, vm.glove_finish):
+            gloves.apply(hands, vm.gloves, vm.glove_finish)
+        _hand_controls(vm.root, limbs)
+        if not reuse and source and cs2_skins.model_key_of(source) == cs2_skins.model_key_of(rig):
+            kit = cs2_skins.skin_of(source)
+            if kit:
+                rig.cs2_skin_wear = source.cs2_skin_wear
+                rig.cs2_skin_seed = source.cs2_skin_seed
+                cs2_skins.apply_skin(rig, kit)
+        context.view_layer.update()
+        created = set(bpy.data.objects) - before
+        for obj in created:
+            if obj.type in {'ARMATURE', 'EMPTY'}:
+                obj.hide_set(True)
+        _select_model(context, rig)
+    except Exception:
+        _remove_objects(list(set(bpy.data.objects) - before))
+        if fresh:
+            bpy.data.collections.remove(collection)
+            vm.bound = None
+        for obj in selection:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
+        raise
+    controls = [part.object for part in vm.parts if part.object and part.object.type == 'EMPTY']
+    vm.parts.clear()
+    for obj in [*controls, *retained, *created]:
+        vm.parts.add().object = obj
+    vm.rig = rig
+    vm.glove_finish = hands.cs2_vm_glove_skin
+    if not reuse:
+        fx.clear(vm)
+        clips.reset(vm)
+    _remove_objects(old)
+    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
+
+
+def _factor(name, default=1.):
+    return FloatProperty(name=name, default=default, min=0., max=8., soft_max=2., update=motion.update_preview)
+
+
+class CS2VMPart(bpy.types.PropertyGroup):
+    object: PointerProperty(type=bpy.types.Object)
+
+
+class CS2Viewmodel(bpy.types.PropertyGroup):
+    glove_finish: StringProperty(options=set())
+    camera: PointerProperty(name="Camera", type=bpy.types.Object, poll=lambda self, obj: obj.type == 'CAMERA',
+                            description="Leave empty to use the current camera view or scene camera")
+    bound: PointerProperty(type=bpy.types.Object)
+    collection: PointerProperty(type=bpy.types.Collection)
+    parts: CollectionProperty(type=CS2VMPart)
+    root: PointerProperty(type=bpy.types.Object)
+    rig: PointerProperty(type=bpy.types.Object)
+    offset: PointerProperty(type=bpy.types.Object)
+    motion: PointerProperty(type=bpy.types.Object)
+    baked: PointerProperty(type=bpy.types.Action)
+    enabled: BoolProperty(name="Enable Motion", default=True, update=motion.update_preview)
+    bob_amount: _factor("Bob Amount")
+    bob_speed: FloatProperty(name="Bob Speed", min=0.1, max=4., default=1., update=motion.update_preview)
+    sway: _factor("Sway")
+    inertia: _factor("Inertia")
+    breathing: _factor("Idle Breathing", 0.15)
+    landing: _factor("Landing Impact")
+
+
+class CS2VM_OT_import(bpy.types.Operator):
+    bl_idname = "cs2_vm.import_model"
+    bl_label = "Import Viewmodel"
+    bl_description = "Import the selected first-person rig into the current camera. Replacing swaps the model and arms"
+    bl_options = {'REGISTER', 'UNDO'}
+    from_picker: BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT'
+
+    def execute(self, context):
+        scene = context.scene
+        vm = scene.cs2_vm
+        camera = vm.bound if vm.root else _target(context)
+        if not camera or camera.name not in scene.objects or camera.data.type != 'PERSP':
+            self.report({'ERROR'}, "Choose a perspective camera in this scene")
+            return {'CANCELLED'}
+        if vm.root and not (vm.motion and vm.offset and vm.collection):
+            self.report({'ERROR'}, "Incomplete rig. Remove Viewmodel before importing again")
+            return {'CANCELLED'}
+        try:
+            if self.from_picker:
+                vm.model = scene.knife_enum if scene.cs2_item_tab == 'KNIFE' else scene.weapon_enum
+                if not vm.is_property_set("gloves"):
+                    vm.gloves = scene.gloves_enum
+            motion.solver()
+            _build(context, vm, camera, _paths(vm))
+        except Exception as exc:
+            self.report({'ERROR'}, f"Viewmodel: {exc}")
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"Viewmodel • {camera.name}")
+        return {'FINISHED'}
+
+
+class CS2VM_OT_control(bpy.types.Operator):
+    bl_idname = "cs2_vm.control"
+    bl_label = "Viewmodel"
+    bl_options = {'UNDO'}
+    command: EnumProperty(items=[(key, name, "") for key, name in (
+        ('BIND', "Bind Camera"), ('SELECT', "Select Model"), ('RESET', "Reset Motion"),
+        ('LEFT', "Hide Left"), ('RIGHT', "Hide Right"),
+        ('BAKE', "Bake Motion"), ('LIVE', "Return to Live"), ('REMOVE', "Remove Viewmodel"))])
+
+    @classmethod
+    def description(cls, context, properties):
+        return {
+            'BIND': "Move this viewmodel to the chosen camera",
+            'SELECT': "Select the visible model to edit its skin",
+            'LEFT': "Hide the left hand and sleeve",
+            'RIGHT': "Hide the right hand and sleeve",
+            'RESET': "Restore the default motion settings",
+            'BAKE': "Key the scene frame range. Bake for accurate scrubbing and rendering of constrained cameras",
+            'LIVE': "Discard the generated motion action and follow the camera animation again",
+            'REMOVE': "Remove the imported viewmodel and its camera controls",
+        }.get(properties.command, "Viewmodel")
+
+    def execute(self, context):
+        scene = context.scene
+        vm = scene.cs2_vm
+        try:
+            if self.command == 'REMOVE':
+                collection = vm.collection
+                fx.clear(vm)
+                _remove_objects([part.object for part in vm.parts if part.object])
+                vm.parts.clear()
+                if collection:
+                    if not collection.objects and not collection.children:
+                        bpy.data.collections.remove(collection)
+                for name in ('root', 'bound', 'rig', 'motion', 'offset', 'collection', 'baked'):
+                    setattr(vm, name, None)
+                motion.clear_history()
+            elif self.command == 'SELECT':
+                _select_model(context, vm.rig)
+            elif self.command in {'LEFT', 'RIGHT'}:
+                # Upgrade a saved 2.6 viewmodel on first use, without reimporting.
+                limbs = [p.object for p in vm.parts if p.object and p.object.type == 'MESH'
+                         and p.object.parent != vm.rig]
+                _hand_controls(vm.root, limbs)
+                vm.root['Hide ' + self.command.title()] = True
+                vm.root.update_tag()
+            elif self.command == 'BAKE':
+                motion.bake(context)
+            elif self.command == 'LIVE':
+                motion.resume(scene)
+            elif self.command == 'BIND':
+                camera = _target(context)
+                if not camera or camera.name not in scene.objects or camera.data.type != 'PERSP':
+                    raise ValueError("Choose a perspective camera in this scene")
+                _bind(scene, vm, camera)
+                motion.preview(scene)
+            elif self.command == 'RESET':
+                for name in ('enabled', *motion.PARAMS):
+                    vm.property_unset(name)
+                motion.preview(scene)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+def _button(layout, command, title, icon):
+    layout.operator("cs2_vm.control", text=title, icon=icon).command = command
+
+
+class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
+    bl_label = "Viewmodel"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "CS2 Asset Manager"
+    bl_order = 0
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        vm = context.scene.cs2_vm
+        camera = _target(context)
+        if vm.parts and not (vm.collection and vm.root and vm.motion and vm.motion.parent and vm.offset and vm.rig):
+            layout.label(text="Incomplete viewmodel", icon='ERROR')
+            _button(layout, 'REMOVE', "Remove Viewmodel", 'TRASH')
+            return
+        if vm.root:
+            layout.label(text=vm.bound.name if vm.bound else "Camera missing", icon='CAMERA_DATA')
+            if vm.rig and cs2_skins.skin_owner(context.active_object) == vm.rig:
+                cs2_skins.draw_skin_box(layout, context)
+            else:
+                _button(layout, 'SELECT', "Select Model for Skins", 'BRUSH_DATA')
+            header, setup = layout.panel("cs2_vm_setup", default_closed=True)
+            header.label(text="Setup")
+        else:
+            setup = layout
+        if setup:
+            setup.prop(vm, "camera", placeholder=f"Auto: {camera.name}" if camera else "Choose camera")
+            if not camera or camera.data.type != 'PERSP':
+                setup.label(text="Choose a perspective camera", icon='ERROR')
+            elif vm.root and vm.bound != camera:
+                row = setup.row()
+                row.enabled = not vm.baked
+                _button(row, 'BIND', f"Bind to {camera.name}", 'CONSTRAINT')
+            setup.prop(vm, "model")
+            if not vm.root:
+                gloves.draw(setup, context, None, vm.gloves)
+                _draw_sleeves(setup, vm)
+            row = setup.row()
+            row.enabled = bool(vm.bound if vm.root else camera and camera.data.type == 'PERSP')
+            row.operator("cs2_vm.import_model", text="Replace Model" if vm.root else "Import Viewmodel", icon='IMPORT')
+            if vm.root:
+                _button(setup, 'REMOVE', "Remove Viewmodel", 'TRASH')
+        if not vm.root:
+            return
+        header, body = layout.panel("cs2_vm_hands")
+        header.label(text="Hands")
+        if body:
+            hands = _hands(vm)
+            if hands:
+                gloves.draw(body, context, hands, _glove_id(hands))
+            _draw_sleeves(body, vm)
+            row = body.row(align=True)
+            for side in ('Left', 'Right'):
+                name = 'Hide ' + side
+                if name in vm.root:
+                    row.prop(vm.root, f'["{name}"]', text=name, toggle=True,
+                             icon='HIDE_ON' if vm.root[name] else 'HIDE_OFF')
+                else:
+                    _button(row, side.upper(), name, 'HIDE_OFF')
+        header, body = layout.panel("cs2_vm_clips")
+        header.label(text="Animations")
+        if body:
+            clips.draw(body, context)
+        if fx.available(vm):
+            header, body = layout.panel("cs2_vm_fx", default_closed=True)
+            header.label(text="Shot FX")
+            if body:
+                fx.draw(body, context)
+        header, body = layout.panel("cs2_vm_placement", default_closed=True)
+        header.label(text="Placement")
+        if body:
+            for name, *_ in PLACEMENT:
+                body.prop(vm.root, f'["{name}"]', text=name)
+            body.prop(vm.root, '["Left Hand"]', text="Mirror Viewmodel")
+        header, body = layout.panel("cs2_vm_motion")
+        header.label(text="Motion")
+        if body:
+            if vm.baked:
+                body.label(text=vm.baked.name, icon='ACTION')
+                _button(body, 'LIVE', "Return to Live", 'LOOP_BACK')
+            else:
+                body.prop(vm, "enabled")
+                col = body.column()
+                col.enabled = vm.enabled
+                for name in motion.PARAMS:
+                    col.prop(vm, name, slider=True)
+                row = body.row(align=True)
+                row.enabled = bool(vm.bound)
+                _button(row, 'BAKE', "Bake Motion", 'ACTION')
+                _button(row, 'RESET', "Reset", 'LOOP_BACK')
+
+
+_classes = (CS2VMPart, CS2Viewmodel, CS2VM_OT_import, CS2VM_OT_control, CS2VM_OT_sleeves, VIEW3D_PT_cs2_viewmodel)
+_sleeve_items = []
+
+
+def _sleeve_choices(self, context):
+    # Keep enum strings alive, including when assets were set after activation.
+    return _sleeve_items
+
+
+def register():
+    addon = _addon()
+    _sleeve_items[:] = _sleeves()
+    glove_items = addon.gloves_items + [('bare_arms', "Bare Arms", ""), ('glove_fingerless', "Fingerless", ""),
+                                       ('glove_fullfinger', "Full Finger", ""), ('glove_hardknuckle', "Hard Knuckle", ""),
+                                       ('glove_hardknuckle_black', "Hard Knuckle Black", "")]
+    CS2Viewmodel.__annotations__.update(
+        model=EnumProperty(name="Model", items=addon.weapon_items + addon.knife_items, default='rif1'),
+        gloves=EnumProperty(name="Gloves", items=glove_items, default='glove_sporty'),
+        sleeves=EnumProperty(name="Sleeves", items=_sleeve_choices, default=0))
+    clips.register(CS2Viewmodel)
+    fx.register(CS2Viewmodel)
+    gloves.register()
+    for cls in _classes:
+        bpy.utils.register_class(cls)
+    bpy.types.Scene.cs2_vm = PointerProperty(type=CS2Viewmodel)
+    motion.register()
+
+
+def unregister():
+    motion.unregister()
+    del bpy.types.Scene.cs2_vm
+    for cls in reversed(_classes):
+        bpy.utils.unregister_class(cls)
+    clips.unregister()
+    fx.unregister()
+    gloves.unregister()

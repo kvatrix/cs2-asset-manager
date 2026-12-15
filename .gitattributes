@@ -1,0 +1,7 @@
+* text=auto
+*.py text eol=lf
+*.rs text eol=lf
+*.md text eol=lf
+*.png binary
+*.dll binary
+*.blend binary

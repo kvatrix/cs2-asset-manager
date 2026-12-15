@@ -1,0 +1,29 @@
+# Blender sidebar
+
+Use Blender's native N-panel layout, theme, type, spacing, focus and interaction feedback.
+Face Rig is a collapsed peer in CS2 Asset Manager. Selection determines the character.
+Show one build action before setup; afterwards group fitted controls and original
+expressions separately. Use keyframeable RNA fields and Blender's standard Undo.
+Viewport handles use named, non-deforming stick bones in the theme's fourth bone palette.
+
+Viewmodel is a collapsed peer in CS2 Asset Manager. Camera and local asset choices
+precede Import Viewmodel. After import show the linked camera, Placement and Motion
+disclosures, then Bake Motion or Return to Live. Use native property rows, Undo and
+keyframes; the equipment picker also offers direct import before setup. Motion
+belongs to the camera-relative rig only, with a single switch for a still pose.
+Viewmodel Animations lists the actual NLA strips in frame order. Show the next
+start frame on the append button, and keep selection, timing and reorder controls
+together. Hands has independent left/right visibility and a separate glove finish
+picker. Mirroring belongs to Placement, not visibility. Use Blender disclosure
+rows, native lists and keyframe indicators; no custom viewport overlay.
+Gloves use the existing skins window before and after import, with family filters,
+search, active selection outline and square Cycles thumbnails. Use the existing
+browser colors and 8-unit gutters. Size glove tiles to fill the window at roughly
+168 units square with one 24-unit caption row. Keep Wear and Pattern Seed directly
+below the chosen skin in Hands; show only controls backed by the local shader.
+Sleeves share the same picker and selection behavior, with CT, T and bare
+forearms. Place the picker under Gloves before import and in Hands afterwards.
+Shot FX follows Animations. Use the same native timeline list, jump and remove
+actions. Keep impact placement and style together, with optional timing and
+size controls below. Use the native crosshair and status bar during placement;
+Esc cancels without changing the existing point.

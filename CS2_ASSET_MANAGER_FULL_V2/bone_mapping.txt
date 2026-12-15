@@ -1,0 +1,1935 @@
+# Constraint details for pelvis - Copy Rotation
+bone = source_armature.pose.bones['pelvis']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_pelvis_hip_rotate'
+constraint.influence = 1.0
+
+# Constraint details for pelvis - Copy Location
+bone = source_armature.pose.bones['pelvis']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_pelvis_translate'
+constraint.influence = 1.0
+
+# Constraint details for pelvis - Transformation
+bone = source_armature.pose.bones['pelvis']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_pelvis_hip_rotate'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_pelvis_hip_rotate'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for spine_1 - Copy Rotation
+bone = source_armature.pose.bones['spine_1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'Spine_1'
+constraint.influence = 1.0
+
+# Constraint details for spine_1 - Transformation
+bone = source_armature.pose.bones['spine_1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'Spine_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'Spine_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for spine_1 - Copy Location
+bone = source_armature.pose.bones['spine_1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'Spine_1'
+constraint.influence = 1.0
+
+# Constraint details for spine_3 - Copy Rotation
+bone = source_armature.pose.bones['spine_3']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'Spine_3'
+constraint.influence = 1.0
+
+# Constraint details for spine_3 - Transformation
+bone = source_armature.pose.bones['spine_3']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'Spine_3'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'Spine_3'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for neck_0 - Copy Rotation
+bone = source_armature.pose.bones['neck_0']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'Neck'
+constraint.influence = 1.0
+
+# Constraint details for neck_0 - Transformation
+bone = source_armature.pose.bones['neck_0']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'Neck'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'Neck'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for head_0 - Copy Rotation
+bone = source_armature.pose.bones['head_0']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'HEAD'
+constraint.influence = 1.0
+
+# Constraint details for clavicle_l - Copy Rotation
+bone = source_armature.pose.bones['clavicle_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_L'
+constraint.influence = 1.0
+
+# Constraint details for clavicle_l - Transformation
+bone = source_armature.pose.bones['clavicle_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_clavicle_L'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for clavicle_l - Copy Location
+bone = source_armature.pose.bones['clavicle_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_L'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_L'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l - Transformation
+bone = source_armature.pose.bones['arm_upper_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_arm_upper_L'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_l - Copy Location
+bone = source_armature.pose.bones['arm_upper_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_L'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_l - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_L'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_l - Transformation
+bone = source_armature.pose.bones['arm_lower_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_arm_lower_L'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_l - Copy Location
+bone = source_armature.pose.bones['arm_lower_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_L'
+constraint.influence = 1.0
+
+# Constraint details for hand_l - Copy Rotation
+bone = source_armature.pose.bones['hand_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_hand'
+constraint.influence = 1.0
+
+# Constraint details for hand_l - Transformation
+bone = source_armature.pose.bones['hand_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_hand'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_L_hand'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for hand_l - Copy Location
+bone = source_armature.pose.bones['hand_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_hand'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_meta_l - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_meta_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_meta_l - Transformation
+bone = source_armature.pose.bones['finger_middle_meta_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Middle_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_0_l - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_0_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_0_l - Transformation
+bone = source_armature.pose.bones['finger_middle_0_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Middle_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_1_l - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_1_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_1_l - Transformation
+bone = source_armature.pose.bones['finger_middle_1_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Middle_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_2_l - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_2_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_2_l - Transformation
+bone = source_armature.pose.bones['finger_middle_2_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Middle_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Middle_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_meta_l - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_meta_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_meta_l - Transformation
+bone = source_armature.pose.bones['finger_pinky_meta_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Pink_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_0_l - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_0_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_0_l - Transformation
+bone = source_armature.pose.bones['finger_pinky_0_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Pink_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_1_l - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_1_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_1_l - Transformation
+bone = source_armature.pose.bones['finger_pinky_1_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Pink_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_2_l - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_2_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_2_l - Transformation
+bone = source_armature.pose.bones['finger_pinky_2_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Pink_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Pink_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_meta_l - Copy Rotation
+bone = source_armature.pose.bones['finger_index_meta_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_meta_l - Transformation
+bone = source_armature.pose.bones['finger_index_meta_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Index_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_0_l - Copy Rotation
+bone = source_armature.pose.bones['finger_index_0_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_0_l - Transformation
+bone = source_armature.pose.bones['finger_index_0_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Index_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_1_l - Copy Rotation
+bone = source_armature.pose.bones['finger_index_1_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_1_l - Transformation
+bone = source_armature.pose.bones['finger_index_1_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Index_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_2_l - Copy Rotation
+bone = source_armature.pose.bones['finger_index_2_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_2_l - Transformation
+bone = source_armature.pose.bones['finger_index_2_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Index_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Index_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_0_l - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_0_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_0_l - Transformation
+bone = source_armature.pose.bones['finger_thumb_0_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Thumb_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_1_l - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_1_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_1_l - Transformation
+bone = source_armature.pose.bones['finger_thumb_1_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Thumb_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_2_l - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_2_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_2_l - Transformation
+bone = source_armature.pose.bones['finger_thumb_2_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Thumb_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Thumb_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_meta_l - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_meta_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_meta_l - Transformation
+bone = source_armature.pose.bones['finger_ring_meta_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Ring_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_0_l - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_0_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_0_l - Transformation
+bone = source_armature.pose.bones['finger_ring_0_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Ring_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_1_l - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_1_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_1_l - Transformation
+bone = source_armature.pose.bones['finger_ring_1_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Ring_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_2_l - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_2_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_2_l - Transformation
+bone = source_armature.pose.bones['finger_ring_2_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_FINGER_Ring_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_FINGER_Ring_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_l_twist - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_l_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_l_twist - Transformation
+bone = source_armature.pose.bones['arm_lower_l_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_Elbow_TWIST_0'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_l_twist - Copy Location
+bone = source_armature.pose.bones['arm_lower_l_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_l_twist1 - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_l_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_l_twist1 - Transformation
+bone = source_armature.pose.bones['arm_lower_l_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_Elbow_TWIST_1'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_l_twist1 - Copy Location
+bone = source_armature.pose.bones['arm_lower_l_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_Elbow_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l_twist1 - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_l_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l_twist1 - Transformation
+bone = source_armature.pose.bones['arm_upper_l_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_Shoulder_TWIST_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_l_twist1 - Copy Location
+bone = source_armature.pose.bones['arm_upper_l_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l_twist - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_l_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_l_twist - Transformation
+bone = source_armature.pose.bones['arm_upper_l_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_Shoulder_TWIST_0'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_l_twist - Copy Location
+bone = source_armature.pose.bones['arm_upper_l_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_Shoulder_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for clavicle_r - Copy Rotation
+bone = source_armature.pose.bones['clavicle_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_R'
+constraint.influence = 1.0
+
+# Constraint details for clavicle_r - Transformation
+bone = source_armature.pose.bones['clavicle_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_clavicle_R'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for clavicle_r - Copy Location
+bone = source_armature.pose.bones['clavicle_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_clavicle_R'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_R'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r - Transformation
+bone = source_armature.pose.bones['arm_upper_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_arm_upper_R'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_r - Copy Location
+bone = source_armature.pose.bones['arm_upper_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_upper_R'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_r - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_R'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_r - Transformation
+bone = source_armature.pose.bones['arm_lower_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_arm_lower_R'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 0.0
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_r - Copy Location
+bone = source_armature.pose.bones['arm_lower_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_arm_lower_R'
+constraint.influence = 1.0
+
+# Constraint details for hand_r - Copy Rotation
+bone = source_armature.pose.bones['hand_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_hand'
+constraint.influence = 1.0
+
+# Constraint details for hand_r - Transformation
+bone = source_armature.pose.bones['hand_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_hand'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_R_hand'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for hand_r - Copy Location
+bone = source_armature.pose.bones['hand_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_hand'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_meta_r - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_meta_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_meta_r - Transformation
+bone = source_armature.pose.bones['finger_middle_meta_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Middle_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_0_r - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_0_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_0_r - Transformation
+bone = source_armature.pose.bones['finger_middle_0_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Middle_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_1_r - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_1_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_1_r - Transformation
+bone = source_armature.pose.bones['finger_middle_1_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Middle_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_middle_2_r - Copy Rotation
+bone = source_armature.pose.bones['finger_middle_2_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_middle_2_r - Transformation
+bone = source_armature.pose.bones['finger_middle_2_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Middle_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Middle_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_meta_r - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_meta_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_meta_r - Transformation
+bone = source_armature.pose.bones['finger_pinky_meta_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Pink_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_0_r - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_0_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_0_r - Transformation
+bone = source_armature.pose.bones['finger_pinky_0_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Pink_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_1_r - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_1_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_1_r - Transformation
+bone = source_armature.pose.bones['finger_pinky_1_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Pink_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_pinky_2_r - Copy Rotation
+bone = source_armature.pose.bones['finger_pinky_2_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_pinky_2_r - Transformation
+bone = source_armature.pose.bones['finger_pinky_2_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Pink_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Pink_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_meta_r - Copy Rotation
+bone = source_armature.pose.bones['finger_index_meta_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_meta_r - Transformation
+bone = source_armature.pose.bones['finger_index_meta_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Index_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_0_r - Copy Rotation
+bone = source_armature.pose.bones['finger_index_0_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_0_r - Transformation
+bone = source_armature.pose.bones['finger_index_0_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Index_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_1_r - Copy Rotation
+bone = source_armature.pose.bones['finger_index_1_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_1_r - Transformation
+bone = source_armature.pose.bones['finger_index_1_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Index_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_index_2_r - Copy Rotation
+bone = source_armature.pose.bones['finger_index_2_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_index_2_r - Transformation
+bone = source_armature.pose.bones['finger_index_2_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Index_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Index_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_0_r - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_0_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_0_r - Transformation
+bone = source_armature.pose.bones['finger_thumb_0_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Thumb_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_1_r - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_1_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_1_r - Transformation
+bone = source_armature.pose.bones['finger_thumb_1_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Thumb_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_thumb_2_r - Copy Rotation
+bone = source_armature.pose.bones['finger_thumb_2_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_thumb_2_r - Transformation
+bone = source_armature.pose.bones['finger_thumb_2_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Thumb_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Thumb_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_meta_r - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_meta_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_META'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_meta_r - Transformation
+bone = source_armature.pose.bones['finger_ring_meta_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_META'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Ring_META'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_0_r - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_0_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_0'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_0_r - Transformation
+bone = source_armature.pose.bones['finger_ring_0_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Ring_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_1_r - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_1_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_1'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_1_r - Transformation
+bone = source_armature.pose.bones['finger_ring_1_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Ring_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for finger_ring_2_r - Copy Rotation
+bone = source_armature.pose.bones['finger_ring_2_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_2'
+constraint.influence = 1.0
+
+# Constraint details for finger_ring_2_r - Transformation
+bone = source_armature.pose.bones['finger_ring_2_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_FINGER_Ring_2'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_FINGER_Ring_2'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_r_twist - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_r_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_r_twist - Transformation
+bone = source_armature.pose.bones['arm_lower_r_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_Elbow_TWIST_0'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_r_twist - Copy Location
+bone = source_armature.pose.bones['arm_lower_r_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_r_twist1 - Copy Rotation
+bone = source_armature.pose.bones['arm_lower_r_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_lower_r_twist1 - Transformation
+bone = source_armature.pose.bones['arm_lower_r_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_Elbow_TWIST_1'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_lower_r_twist1 - Copy Location
+bone = source_armature.pose.bones['arm_lower_r_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_Elbow_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r_twist1 - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_r_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r_twist1 - Transformation
+bone = source_armature.pose.bones['arm_upper_r_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_Shoulder_TWIST_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_r_twist1 - Copy Location
+bone = source_armature.pose.bones['arm_upper_r_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_1'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r_twist - Copy Rotation
+bone = source_armature.pose.bones['arm_upper_r_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for arm_upper_r_twist - Transformation
+bone = source_armature.pose.bones['arm_upper_r_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_Shoulder_TWIST_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for arm_upper_r_twist - Copy Location
+bone = source_armature.pose.bones['arm_upper_r_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_Shoulder_TWIST_0'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_L'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l - Transformation
+bone = source_armature.pose.bones['leg_upper_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_leg_upper_L'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_l - Copy Location
+bone = source_armature.pose.bones['leg_upper_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_L'
+constraint.influence = 1.0
+
+# Constraint details for leg_lower_l - Copy Rotation
+bone = source_armature.pose.bones['leg_lower_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_L'
+constraint.influence = 1.0
+
+# Constraint details for leg_lower_l - Transformation
+bone = source_armature.pose.bones['leg_lower_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_leg_lower_L'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_lower_l - Copy Location
+bone = source_armature.pose.bones['leg_lower_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_L'
+constraint.influence = 1.0
+
+# Constraint details for ankle_l - Copy Rotation
+bone = source_armature.pose.bones['ankle_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_L'
+constraint.influence = 1.0
+
+# Constraint details for ankle_l - Transformation
+bone = source_armature.pose.bones['ankle_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_L'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_ankle_L'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for ankle_l - Copy Location
+bone = source_armature.pose.bones['ankle_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_L'
+constraint.influence = 1.0
+
+# Constraint details for ball_l - Copy Rotation
+bone = source_armature.pose.bones['ball_l']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_Ball'
+constraint.influence = 1.0
+
+# Constraint details for ball_l - Transformation
+bone = source_armature.pose.bones['ball_l']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_Ball'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_L_Ball'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for ball_l - Copy Location
+bone = source_armature.pose.bones['ball_l']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_L_Ball'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l_twist - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_l_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_0'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l_twist - Transformation
+bone = source_armature.pose.bones['leg_upper_l_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_LEG_Twist_0'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_l_twist - Copy Location
+bone = source_armature.pose.bones['leg_upper_l_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_0'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l_twist1 - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_l_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_1'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_l_twist1 - Transformation
+bone = source_armature.pose.bones['leg_upper_l_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'L_LEG_Twist_1'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = -1.5707963705062866
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_l_twist1 - Copy Location
+bone = source_armature.pose.bones['leg_upper_l_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'L_LEG_Twist_1'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_R'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r - Transformation
+bone = source_armature.pose.bones['leg_upper_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_leg_upper_R'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 0.0
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_r - Copy Location
+bone = source_armature.pose.bones['leg_upper_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_upper_R'
+constraint.influence = 1.0
+
+# Constraint details for leg_lower_r - Copy Rotation
+bone = source_armature.pose.bones['leg_lower_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_R'
+constraint.influence = 1.0
+
+# Constraint details for leg_lower_r - Transformation
+bone = source_armature.pose.bones['leg_lower_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_leg_lower_R'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 0.0
+constraint.to_min_z_rot = -1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_lower_r - Copy Location
+bone = source_armature.pose.bones['leg_lower_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_leg_lower_R'
+constraint.influence = 1.0
+
+# Constraint details for ankle_r - Copy Rotation
+bone = source_armature.pose.bones['ankle_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_R'
+constraint.influence = 1.0
+
+# Constraint details for ankle_r - Transformation
+bone = source_armature.pose.bones['ankle_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_R'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_ankle_R'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for ankle_r - Copy Location
+bone = source_armature.pose.bones['ankle_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_ankle_R'
+constraint.influence = 1.0
+
+# Constraint details for ball_r - Copy Rotation
+bone = source_armature.pose.bones['ball_r']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_Ball'
+constraint.influence = 1.0
+
+# Constraint details for ball_r - Transformation
+bone = source_armature.pose.bones['ball_r']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_Ball'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'connect_R_Ball'
+constraint.to_min_x_rot = 0.0
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 1.5707963705062866
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for ball_r - Copy Location
+bone = source_armature.pose.bones['ball_r']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'connect_R_Ball'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r_twist - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_r_twist']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_0'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r_twist - Transformation
+bone = source_armature.pose.bones['leg_upper_r_twist']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_0'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_LEG_Twist_0'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_r_twist - Copy Location
+bone = source_armature.pose.bones['leg_upper_r_twist']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_0'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r_twist1 - Copy Rotation
+bone = source_armature.pose.bones['leg_upper_r_twist1']
+constraint = bone.constraints.new(type='COPY_ROTATION')
+constraint.name = 'Copy Rotation'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_1'
+constraint.influence = 1.0
+
+# Constraint details for leg_upper_r_twist1 - Transformation
+bone = source_armature.pose.bones['leg_upper_r_twist1']
+constraint = bone.constraints.new(type='TRANSFORM')
+constraint.name = 'Transformation'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_1'
+constraint.owner_space = 'CUSTOM'
+constraint.space_object = target_armature
+constraint.space_subtarget = 'R_LEG_Twist_1'
+constraint.to_min_x_rot = -1.5707963705062866
+constraint.to_min_y_rot = 1.5707963705062866
+constraint.to_min_z_rot = 0.0
+constraint.to_max_x_rot = 0.0
+constraint.to_max_y_rot = 0.0
+constraint.map_to = 'ROTATION'
+
+# Constraint details for leg_upper_r_twist1 - Copy Location
+bone = source_armature.pose.bones['leg_upper_r_twist1']
+constraint = bone.constraints.new(type='COPY_LOCATION')
+constraint.name = 'Copy Location'
+constraint.target = target_armature
+constraint.subtarget = 'R_LEG_Twist_1'
+constraint.influence = 1.0
+
+# Constraint details for root_motion - Copy Transforms
+bone = source_armature.pose.bones['root_motion']
+constraint = bone.constraints.new(type='COPY_TRANSFORMS')
+constraint.name = 'Copy Transforms'
+constraint.target = target_armature
+constraint.subtarget = 'Root_CTRL'
+constraint.influence = 1.0
