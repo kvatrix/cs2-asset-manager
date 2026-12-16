@@ -32,7 +32,14 @@ start frame on the append button, and keep selection, timing and reorder control
 together. Hands has independent left/right visibility and a separate glove finish
 picker. Mirroring belongs to Placement; visibility follows screen sides unless
 Keep Same Hand on Mirror is enabled below the left/right controls.
-The skin browser groups New and Legacy models and keeps search within these tabs.
+Ordinary imports use the New / Legacy row for initial visibility. The skin
+browser preserves the query across All, New, Legacy and rarity tabs. Prefix
+mixed results with their model generation.
+Stickers is a per-model disclosure below the skin controls in both panels.
+Reuse the square picker for the CS2 catalog and Blender's image selector for
+custom art. Follow the layer list with Place on Surface and Remove, then native
+placement and finish rows. The crosshair and status bar indicate placement;
+Esc cancels. Keep the older UV slots in a separate collapsed disclosure.
 Use Blender disclosure
 rows, native lists and keyframe indicators; no custom viewport overlay.
 In Placement, follow Offset Z with three native Rotation X/Y/Z angle rows

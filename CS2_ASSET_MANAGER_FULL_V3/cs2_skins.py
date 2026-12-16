@@ -24,6 +24,7 @@ import numpy as np
 
 from . import cs2_anim as anim
 from . import cs2_gamedata as gd
+from . import cs2_stickers as stickers
 
 # F_PAINT_STYLE of the paint .vmat (items_game "style" is one more)
 STYLES = {0: "Solid Color", 1: "Hydrographic", 2: "Spray-Paint", 3: "Anodized", 4: "Anodized Multicolored",
@@ -32,7 +33,7 @@ RARITIES = [("unusual", "★"), ("immortal", "Contraband"), ("ancient", "Covert"
             ("mythical", "Restricted"), ("rare", "Mil-Spec"), ("uncommon", "Industrial"), ("common", "Consumer"), ("other", "Other")]
 WEARS = [(0.07, "Factory New"), (0.15, "Minimal Wear"), (0.38, "Field-Tested"), (0.45, "Well-Worn"), (1.01, "Battle-Scarred")]
 ICON_DIR = "panorama/images/econ/default_generated/"
-CATALOG_VERSION = 3
+CATALOG_VERSION = 4
 
 
 RARITY_STEPS = ["common", "uncommon", "rare", "mythical", "legendary", "ancient", "immortal"]
@@ -145,6 +146,16 @@ def catalog():
             "legacy": k.get('use_legacy_model') == "1",
             "rarity": rarity.get(k['name'], ""),
         }
+    stickers = {}
+    for item in ig.get('sticker_kits', {}).values():
+        if not isinstance(item, dict):
+            continue
+        token = item.get('item_name', '').lstrip('#')
+        key = item.get('sticker_material', '').lower()
+        if not token.lower().startswith('stickerkit') or not key or key == 'default':
+            continue
+        if f'stickers/{key}.vmat_c' in v.entries:
+            stickers[key] = text(token) or item.get('name', key)
     prefabs = ig.get('prefabs', {})
 
     def inherited(it, key):
@@ -177,7 +188,8 @@ def catalog():
                 break
     for w in weapons.values():
         w["kits"].sort(key=lambda k: kits[k]["title"].lower())
-    data = {"stamp": stamp, "kits": kits, "weapons": {c: w for c, w in weapons.items() if w["kits"]}}
+    data = {"stamp": stamp, "kits": kits, "stickers": stickers,
+            "weapons": {c: w for c, w in weapons.items() if w["kits"]}}
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(data, fh)
     _catalog.update(data)
@@ -216,6 +228,11 @@ BLOCK = {71: 8, 77: 16, 95: 16, 98: 16, 83: 16, 80: 8}
 def _vtex_top_mip(b):
     p, size = gd.resource_blocks(b)['DATA']
     _ver, _flags, _r0, _r1, _r2, _r3, w, h, _depth, fmt, mips, _pic = struct.unpack_from('<HH4fHHHBBI', b, p)
+    if fmt == 16:
+        start = b.find(b'\x89PNG\r\n\x1a\n', p + size)
+        if start < 0:
+            raise ValueError("Invalid embedded PNG")
+        return w, h, fmt, b[start:]
     extra_off, extra_count = struct.unpack_from('<II', b, p + 32)
     q = p + 32 + extra_off
     compressed = None
@@ -261,6 +278,12 @@ def texture_file(path):
     if name not in v.entries:
         return None
     w, h, fmt, data = _vtex_top_mip(v.read(name))
+    if fmt == 16:
+        out = os.path.join(folder, key + '.png')
+        with open(out + '.part', 'wb') as fh:
+            fh.write(data)
+        os.replace(out + '.part', out)
+        return out
     if fmt in DXGI:
         out = os.path.join(folder, key + '.dds')
         hdr = struct.pack('<4sIIIIIII44sIIIIIIIIIIIII', b'DDS ', 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, h, w, len(data),
@@ -501,12 +524,65 @@ def _show_model(hd, legacy, targets):
     switch = active in hd + legacy and active not in targets
     for ob in hd + legacy:
         ob.hide_render = ob.hide_viewport = ob not in targets
+    if hd and legacy:
+        layer.update()
+        for ob in targets:
+            if ob.name in layer.objects and ob.hide_get():
+                ob.hide_set(False)
     if switch and bpy.context.mode == 'OBJECT':
         layer.update()
         replacement = next((ob for ob in targets if ob.name in layer.objects and not ob.hide_get()), None)
         if replacement:
             replacement.select_set(True)
             layer.objects.active = replacement
+
+
+def _restore_generation(owner, legacy):
+    """Old ordinary imports could delete the other body. Recover it from the
+    original glTF, retaining the existing root, rig, placement and constraints."""
+    from . import import_gltf
+    path = anim.weapon_model_path(owner)
+    if not path or bpy.context.mode != 'OBJECT':
+        raise ValueError("Missing model generation. Reimport the full model from Game or Local.")
+    context = bpy.context
+    previous = set(bpy.data.objects)
+    active, selection = context.view_layer.objects.active, list(context.selected_objects)
+    keep = set()
+    try:
+        if 'FINISHED' not in import_gltf(path):
+            raise ValueError("Cannot load the missing model")
+        arm = next((o for o in set(bpy.data.objects)-previous if anim.is_weapon_armature(o)), None)
+        if not arm:
+            raise ValueError("Missing source armature")
+        donor = anim.strip_weapon_armature(context, arm) if owner.type == 'EMPTY' else arm
+        parts = skin_meshes(donor)[int(legacy)]
+        if not parts:
+            raise ValueError("This source file does not contain the requested model")
+        for part in parts:
+            parent = owner
+            if part.parent != donor and part.parent.get(anim.LEFT_GUN_OF_KEY):
+                parent = bpy.data.objects.get(owner.get(anim.LEFT_GUN_EMPTY_KEY, ""))
+                if not parent:
+                    raise ValueError("Missing second model root")
+            part.parent = parent
+            for modifier in part.modifiers:
+                if modifier.type == 'ARMATURE' and modifier.object == donor:
+                    modifier.object = owner
+            for coll in owner.users_collection:
+                if coll not in part.users_collection:
+                    coll.objects.link(part)
+            for coll in tuple(part.users_collection):
+                if coll not in owner.users_collection:
+                    coll.objects.unlink(part)
+            part.select_set(False)
+            part.hide_viewport = part.hide_render = True
+        keep.update(parts)
+    finally:
+        bpy.data.batch_remove(ids=set(bpy.data.objects)-previous-keep)
+        context.view_layer.update()
+        for obj in selection:
+            obj.select_set(True)
+        context.view_layer.objects.active = active
 
 
 class Graph:
@@ -908,6 +984,7 @@ last_note = ""          # warning of the last apply_skin (the browser shows it)
 def apply_skin(weapon, kit):
     """Put a paint kit on an imported weapon (its root empty or armature, or a lone mesh of it).
     Returns (kit info, warning or "")."""
+    weapon = anim.weapon_root(weapon) or weapon
     cat = catalog()
     info = cat["kits"].get(kit)
     if info is None:
@@ -916,6 +993,10 @@ def apply_skin(weapon, kit):
     model = cat["weapons"].get(cls, {}).get("model") if cls else None
     paint = paint_kit(kit)
     hd, legacy = skin_meshes(weapon)
+    if (model and 'knife' not in model and (weapon.get(anim.WEAPON_ROOT_KEY) or anim.is_weapon_armature(weapon))
+            and not (legacy if info['legacy'] else hd)):
+        _restore_generation(weapon, info['legacy'])
+        hd, legacy = skin_meshes(weapon)
     use_legacy = info["legacy"] and bool(legacy)
     targets = legacy if use_legacy else (hd or legacy)        # knives come with one model only
     on_legacy = bool(legacy) and targets is legacy
@@ -935,7 +1016,7 @@ def apply_skin(weapon, kit):
     prepared = []
     try:
         for ob in targets:
-            bases = [base_material(s.material) or s.material for s in ob.material_slots]
+            bases = [base_material(m) or m for m in (stickers.original(s.material) for s in ob.material_slots)]
             indices = [i for i, mat in enumerate(bases) if paints_slot(mat, ci)]
             if not indices and ci and ci.get("target"):
                 indices = [i for i, mat in enumerate(bases) if paints_slot(mat, None)]
@@ -964,10 +1045,15 @@ def apply_skin(weapon, kit):
     if not weapon.is_property_set("cs2_skin_wear"):        # first skin: a fresh one within its range
         weapon.cs2_skin_wear = max(info["wear_min"], min(info["wear_max"], 0.05))
     update_skin(weapon)
+    if weapon.cs2_decals:
+        stickers.rebuild(weapon)
     return info, note
 
 
 def remove_skin(weapon, keep_props=False):
+    weapon = anim.weapon_root(weapon) or weapon
+    if weapon.cs2_decals:
+        stickers.strip(weapon)
     raw = weapon.get(ORIGINAL_KEY)
     originals = json.loads(raw) if raw else {}
     hd, legacy = skin_meshes(weapon)
@@ -993,6 +1079,8 @@ def remove_skin(weapon, keep_props=False):
         del weapon[ORIGINAL_KEY]
     if not keep_props and SKIN_KEY in weapon:
         del weapon[SKIN_KEY]
+    if not keep_props and weapon.cs2_decals:
+        stickers.rebuild(weapon)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1406,6 +1494,7 @@ def draw_skin_box(layout, context, weapon=None):
     row = box.row()
     row.scale_y = 1.25
     row.operator(CS2_OT_skin_browser.bl_idname, icon='BRUSH_DATA').weapon = weapon.name
+    stickers.draw(layout, weapon)
     kit = skin_of(weapon)
     if not kit:
         return
@@ -1428,6 +1517,7 @@ classes = (CS2_OT_skin_apply, CS2_OT_skin_remove, CS2_OT_skin_browser, CS2_OT_sk
 
 
 def register():
+    stickers.register()
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.Object.cs2_skin_wear = bpy.props.FloatProperty(name="Wear", min=0.0, max=1.0, default=0.05, precision=3,
@@ -1437,6 +1527,7 @@ def register():
 
 
 def unregister():
+    stickers.unregister()
     del bpy.types.Object.cs2_skin_seed
     del bpy.types.Object.cs2_skin_wear
     for cls in reversed(classes):

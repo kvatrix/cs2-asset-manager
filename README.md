@@ -4,7 +4,7 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.1.3_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.1.3/CS2_Asset_Manager_3.1.3_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.2.0_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.2.0/CS2_Asset_Manager_3.2.0_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager** и выбери источник.
@@ -61,7 +61,9 @@ no anims/
 - **Viewmodel** — нажми на миниатюру под камерой, выбери модель в галерее и нажми **Import Viewmodel**. Для замены открой **Setup** и выбери другую миниатюру. Кнопка **+** рядом со списком добавляет ещё один экземпляр на ту же камеру. В **Placement** настрой положение (**Offset X/Y/Z**) и поворот (**Rotation X/Y/Z**). Для каждой оси можно ставить ключи. Для рендера движения камеры доступен **Bake Motion**.
 - **Copy Settings** → выбери второй экземпляр → **Paste Settings**. Отметь нужные группы: положение с FOV и Mirror, движение, перчатки и видимость рук, рукава, скин с Wear/Seed. Камера, модель, таймлайн и запечённое движение сохраняются. Несовместимый скин пропускается.
 - **Hands** — выбери перчатки и рукава по миниатюрам. **Hide Left / Hide Right** скрывают сторону кадра. Чтобы при отражении оставалась скрытой та же кисть с рукавом, включи **Keep Same Hand on Mirror**. Для просмотра отделки используй **Material Preview**.
-- **Choose Skin** — фильтры **CS2 · New** и **CS:GO · Legacy** работают вместе с поиском. При снятии скина возвращается HD-модель, если она доступна.
+- **Choose Skin** — при обычном импорте выбери начальную модель **CS2 · New** или **CS:GO · Legacy**. Аддон сохраняет обе версии и показывает нужную по скину. **All** ищет по обеим, фильтры сохраняют запрос. В поиске можно добавить `new`, `old`, `legacy`, `новая` или `старая`. При снятии скина возвращается HD-модель, если она доступна.
+- **Stickers** — выбери импортированную модель или открой **Viewmodel**. Нажми **Choose Sticker** для поиска в установленной CS2 либо **Open → Add** для своего изображения с прозрачностью. Каждый клик в галерее добавляет отдельную наклейку. Выйди из галереи, выбери наклейку в списке, нажми **Place on Surface** и кликни по модели. **Esc** отменяет перенос. Результат виден в **Material Preview** и **Rendered**.
+- Положение, размер, угол, глубина проекции, прозрачность, износ и свойства материала сохраняются в `.blend`. Их можно менять и после смены скина. При заметных различиях формы скорректируй положение через **Place on Surface**. Эффект Holo приблизительный. Старые UV-слоты доступны в **Legacy Sticker Slots**.
 - **Viewmodel → Animations** — **Append** добавляет клип в конец или на более поздний текущий кадр. **Insert** вставляет клип на отдельный слой на любом кадре. Чтобы смешать позы, наложи клипы друг на друга и задай **Blend In/Out**. **Timing** меняет начало, длительность и переходы.
 - **Animation Library → Placement** — для агентов выбери **Replace**, **Append**, **Current Frame** или **At Frame**. Для последовательностей задай длительность перехода в кадрах.
 - **Shot FX** — монтаж эффектов по кадрам, выбор места эффекта в 3D-виде и настройка частиц.
@@ -83,4 +85,4 @@ rustc --edition 2021 --crate-type cdylib -O -C panic=abort vm_fx.rs -o vm_fx.dll
 
 Экспорт игровых моделей — [ValveResourceFormat / Source 2 Viewer](https://s2v.app/). [Лицензия MIT](CS2_ASSET_MANAGER_FULL_V3/tools/VRF-LICENSE.txt) и [сторонние компоненты](CS2_ASSET_MANAGER_FULL_V3/tools/THIRD_PARTY_NOTICES.txt).
 
-Ссылки из панели Credits: [CS2 Stickers](https://github.com/KeisariKine/cs2-stickers-blender), [Blender CSGO Rigger](https://github.com/mpsterprod/Blender-CSGO-Rigger), [SaturnHitting](https://twitter.com/SaturnHitting).
+Ссылки из панели Credits: [CS2 Stickers](https://github.com/KeisariKine/cs2-stickers-blender), [Blender CSGO Rigger](https://github.com/mpsterprod/Blender-CSGO-Rigger), [kvatrix](https://t.me/kvatrix_x).

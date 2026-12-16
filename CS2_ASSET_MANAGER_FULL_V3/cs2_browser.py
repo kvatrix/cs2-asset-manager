@@ -28,6 +28,7 @@ SECTIONS = (("CS2", "Counter-Strike 2"), ("BO2", "Black Ops 2"), ("MW2", "Modern
 SKIN_PREFIX = "skin:"
 GLOVES = "viewmodel_gloves"
 SLEEVES = "viewmodel_sleeves"
+STICKERS = "weapon_stickers"
 MODEL_TABS = ("CS2 · New", "CS:GO · Legacy")
 
 
@@ -420,7 +421,7 @@ class Browser:
     # -- data
     @property
     def wearable(self):
-        return self.section == "SKINS" and self.skin_class in {GLOVES, SLEEVES}
+        return self.section == "SKINS" and self.skin_class in {GLOVES, SLEEVES, STICKERS}
 
     def section_entries(self):
         if self.section == "SKINS":
@@ -435,9 +436,23 @@ class Browser:
     def refilter(self):
         words = self.search.lower().split()
         entries = self.section_entries()
-        if self.section == "SKINS" and not self.wearable and self.category in MODEL_TABS:
-            entries = [e for e in entries if self.skin_models.get(e[0]) == self.category]
-            self.shown = [e for e in entries if all(w in (e[1] + " " + e[2]).lower() for w in words)]
+        if self.section == "SKINS":
+            def matches(entry):
+                path, title, family = entry
+                model = self.skin_models.get(path)
+                if self.category not in ("All", family, model):
+                    return False
+                if not words:
+                    return True
+                text = title + " " + family
+                if model:
+                    text += " " + model + (" csgo old старая старые" if model == MODEL_TABS[1] else " новая новые")
+                elif self.skin_class == STICKERS:
+                    text += " " + path
+                text = text.lower()
+                return all(w in text for w in words)
+            self.shown = [e for e in entries if matches(e)]
+            self.icon_want.clear()
         elif words:
             self.shown = [e for e in entries if all(w in (e[1] + " " + e[2]).lower() for w in words)]
         elif self.category == "All":
@@ -519,6 +534,8 @@ def _rect(x0, y0, x1, y1, color):
 
 
 def _image(tex, x0, y0, x1, y1, uv=(0.0, 0.0, 1.0, 1.0)):
+    # Text drawing can reset blending between adjacent tiles.
+    gpu.state.blend_set('ALPHA')
     shader = gpu.shader.from_builtin('IMAGE')
     u0, v0, u1, v1 = uv
     batch = batch_for_shader(shader, 'TRI_FAN', {"pos": ((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
@@ -659,7 +676,7 @@ def draw_browser():
     if row:
         rows.append(row)
     y = top - head_h - pad
-    active = None if b.search and b.category not in MODEL_TABS else b.category
+    active = None if b.search and b.section != "SKINS" else b.category
     for row in rows:
         x = pad
         for name, w in row:
@@ -677,7 +694,12 @@ def draw_browser():
 
     # grid
     applied = ""
-    if b.wearable:
+    if b.skin_class == STICKERS and b.wearable:
+        from . import cs2_stickers
+        owner = bpy.data.objects.get(b.skin_weapon)
+        item = cs2_stickers.selected(owner) if owner else None
+        applied = SKIN_PREFIX + item.key if item else ""
+    elif b.wearable:
         from . import cs2_vm_gloves
         scene = next((sc for sc in bpy.data.scenes if sc.session_uid == b.picker_scene), None)
         if scene:
@@ -720,12 +742,12 @@ def draw_browser():
             if icon:
                 tex = b.thumbs.get(icon)
                 if tex is not None:
-                    h4 = thumb if b.wearable else int(thumb * 0.75)
+                    h4 = thumb if b.wearable and b.skin_class != STICKERS else int(thumb * 0.75)
                     _image(tex, tx0, ty0 + (thumb - h4) // 2, tx1, ty0 + (thumb - h4) // 2 + h4)
                     drawn = True
                 else:
                     want.append(icon)
-            elif icon is None and not b.wearable:
+            elif icon is None and (not b.wearable or b.skin_class == STICKERS) and kit not in b.icon_want:
                 b.icon_want.append(kit)
             n = 0
         else:
@@ -775,6 +797,8 @@ def draw_browser():
                     _rect(mx0, my1 - m, mx0 + m, my1, COL_TAB)
                     _text(mx0 + int(3 * s), my1 - m + int(2 * s), "+", int(11 * s), COL_TEXT)
         label_name = name[len(b.prefix):] if b.prefix and name.startswith(b.prefix) else name
+        if path in b.skin_models and b.category not in MODEL_TABS:
+            label_name = ("New · " if b.skin_models[path] == MODEL_TABS[0] else "Legacy · ") + name
         if b.wearable:
             blf.size(0, int(12 * s))
             tx = max(pad, (thumb - blf.dimensions(0, label_name)[0]) / 2)
@@ -1043,7 +1067,7 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
             kind, val = h
             if kind == 'tab':
                 b.category = val
-                if val not in MODEL_TABS:
+                if b.section != "SKINS":
                     b.search = ""
                 b.refilter()
             elif kind == 'section' and val != b.section:
@@ -1141,7 +1165,7 @@ def _decode_icons():
     """App timer: turn a few of the wanted skin icons into files."""
     from . import cs2_skins
     b = _browser
-    if b.wearable:
+    if b.wearable and b.skin_class != STICKERS:
         return None
     done = 0
     while b.icon_want and done < 3:
@@ -1149,7 +1173,10 @@ def _decode_icons():
         if kit in b.skin_icons:
             continue
         try:
-            b.skin_icons[kit] = cs2_skins.icon_file(b.skin_class, kit) or ""
+            if b.skin_class == STICKERS:
+                b.skin_icons[kit] = cs2_skins.stickers.icon(kit) or ""
+            else:
+                b.skin_icons[kit] = cs2_skins.icon_file(b.skin_class, kit) or ""
         except Exception as exc:  # noqa: BLE001
             print("CS2 skin icon", kit, exc)
             b.skin_icons[kit] = ""
@@ -1157,6 +1184,17 @@ def _decode_icons():
     if done:
         _redraw_browser()
     return 0.01 if b.icon_want else None
+
+
+def open_stickers(context, owner, catalog):
+    entries = []
+    for key, title in catalog.items():
+        family = next((name for name in ('Holo', 'Foil', 'Gold', 'Glitter', 'Lenticular')
+                       if name.lower() in title.lower()), "Paper")
+        entries.append((key, title, family))
+    _browser.skin_weapon = owner.name
+    _browser.sticker_owner = owner.session_uid
+    return open_wearable(context, STICKERS, sorted(entries, key=lambda e: e[1].casefold()), {})
 
 
 def open_wearable(context, kind, entries, icons):
@@ -1168,7 +1206,7 @@ def open_wearable(context, kind, entries, icons):
     b.picker_vm = (vm.path_from_id(), vm.root.session_uid if vm.root else 0)
     b.skin_class = kind
     b.skin_models.clear()
-    b.skin_title = "Sleeves" if kind == SLEEVES else "Gloves"
+    b.skin_title = {SLEEVES: "Sleeves", GLOVES: "Gloves", STICKERS: "Stickers"}[kind]
     b.skin_entries = [(SKIN_PREFIX + key, title, family) for key, title, family in entries]
     b.skin_categories = list(dict.fromkeys(row[2] for row in entries))
     b.skin_icons, b.icon_want = icons, []
@@ -1223,7 +1261,13 @@ def _apply_pending():
             _redraw_browser()
             return None
         vm = slots.active(win.scene)
-        if b.picker_vm != (vm.path_from_id(), vm.root.session_uid if vm.root else 0):
+        if b.skin_class == STICKERS:
+            owner = win.scene.objects.get(b.skin_weapon)
+            if not owner or owner.session_uid != b.sticker_owner:
+                b.message, b.message_time = "Reopen Stickers for this model", time.time()
+                _redraw_browser()
+                return None
+        elif b.picker_vm != (vm.path_from_id(), vm.root.session_uid if vm.root else 0):
             b.message, b.message_time = f"Reopen {b.skin_title} for this Viewmodel", time.time()
             _redraw_browser()
             return None
@@ -1239,7 +1283,10 @@ def _apply_pending():
         family, _, name = path[len(SKIN_PREFIX):].partition(':')
         with bpy.context.temp_override(window=win, area=area, region=region):
             try:
-                if b.skin_class == SLEEVES:
+                if b.skin_class == STICKERS:
+                    result = bpy.ops.cs2_sticker.edit('EXEC_DEFAULT', weapon=b.skin_weapon, action='ADD',
+                                                     key=path[len(SKIN_PREFIX):])
+                elif b.skin_class == SLEEVES:
                     result = bpy.ops.cs2_vm.sleeves('EXEC_DEFAULT', key=family)
                 else:
                     result = bpy.ops.cs2_vm.select_gloves('EXEC_DEFAULT', glove_id=family, skin=name)

@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 1, 3),
+    "version": (3, 2, 0),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -335,10 +335,13 @@ class PreviewsExamplePanel(bpy.types.Panel):
 
         draw_equipment(layout, context)
 
-        # Stickers management
+        # Preserve the original UV-slot editor for older projects.
+        header, legacy = layout.panel("cs2_old_sticker_slots", default_closed=True)
+        header.label(text="Legacy Sticker Slots")
+        if not legacy:
+            return
         mytool = context.scene.my_props
-        layout.label(text="Add and Manage Stickers (CSGO/CS2)", icon="MESH_PLANE")
-        main_box = layout.box()
+        main_box = legacy.box()
         main_box.scale_y = 1.1
 
         unified_box = main_box.box()
@@ -508,7 +511,7 @@ class PT_Credits(bpy.types.Panel):
         op.url = "https://github.com/mpsterprod/Blender-CSGO-Rigger"
 
         op = layout.operator("wm.open_webpage", text="kvatrix", icon='URL')
-        op.url = "https://twitter.com/SaturnHitting"
+        op.url = "https://t.me/kvatrix_x"
 
 class OpenWebPageOperator(bpy.types.Operator):
     bl_idname = "wm.open_webpage"
@@ -1488,15 +1491,11 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
         description="Remove all NLA tracks and keyframes from the imported armature",
         default=False
     )
-    remove_csgo_mesh: bpy.props.BoolProperty(
-        name="Remove CSGO Mesh",
-        description="Remove objects with '_legacy' in their names from the scene",
-        default=False
-    )
-    remove_cs2_mesh: bpy.props.BoolProperty(
-        name="Remove CS2 Mesh",
-        description="Remove objects with '_hd' in their names from the scene",
-        default=False
+    initial_model: bpy.props.EnumProperty(
+        name="Model",
+        items=[('HD', "CS2 · New", "Start with the new model"),
+               ('LEGACY', "CS:GO · Legacy", "Start with the old model")],
+        default='HD'
     )
     remove_weapons_animations_bool: bpy.props.BoolProperty(
         name="Remove Weapons Animations",
@@ -1517,7 +1516,8 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
     character: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     def draw(self, context):
-        for prop in ("remove_nla_and_keyframes", "remove_csgo_mesh", "remove_cs2_mesh", "remove_weapons_animations_bool", "keep_skeleton"):
+        self.layout.prop(self, "initial_model", expand=True)
+        for prop in ("remove_nla_and_keyframes", "remove_weapons_animations_bool", "keep_skeleton"):
             self.layout.prop(self, prop)
         if self.character:
             self.layout.prop(self, "attach_to_character")
@@ -1557,10 +1557,6 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
     def execute(self, context):
         temp_collection = self._import(context)
         if temp_collection:
-            if self.remove_csgo_mesh:
-                self.remove_meshes(context, temp_collection, ("_legacy","_lega",".bod"))
-            if self.remove_cs2_mesh:
-                self.remove_meshes(context, temp_collection, ("_hd", ".001"))
             if self.remove_nla_and_keyframes:
                 self.clean_armature(context, temp_collection)
             if self.remove_weapons_animations_bool:
@@ -1573,6 +1569,18 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
             bpy.data.collections.remove(temp_collection)
             if not self.keep_skeleton:
                 drop_weapon_skeletons(context, imported)
+            from . import cs2_skins
+            for name in imported:
+                root = bpy.data.objects.get(name)
+                if root and cs2_anim.weapon_root(root) == root:
+                    hd, legacy = cs2_skins.skin_meshes(root)
+                    targets = (legacy if self.initial_model == 'LEGACY' else hd) or hd or legacy
+                    cs2_skins._show_model(hd, legacy, targets)
+                    if targets and not (self.attach_to_character and self.character):
+                        context.view_layer.update()
+                        targets[0].select_set(True)
+                        context.view_layer.objects.active = targets[0]
+                    break
             if self.attach_to_character:
                 put_in_hands(self, context, imported, self.character)
 
@@ -1589,10 +1597,6 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
                     obj.animation_data.action = None
 
 
-    def remove_meshes(self, context, collection, suffix):
-        for obj in list(collection.objects):
-            if obj.name.endswith(suffix):
-                bpy.data.objects.remove(obj, do_unlink=True)
 
 
 
