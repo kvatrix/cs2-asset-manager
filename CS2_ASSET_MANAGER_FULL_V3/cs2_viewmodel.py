@@ -770,6 +770,10 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
         if body:
             for name, *_ in PLACEMENT:
                 body.prop(vm.root, f'["{name}"]', text=name)
+            # Keep the import basis intact. Match the axis lines of Offset
+            # (right, depth, up) in the camera's local coordinate system.
+            for axis, index in zip("XYZ", (0, 2, 1)):
+                body.prop(vm.offset, "delta_rotation_euler", index=index, text=f"Rotation {axis}")
             body.prop(vm.root, '["Left Hand"]', text="Mirror Viewmodel")
         header, body = layout.panel("cs2_vm_motion")
         header.label(text="Motion")

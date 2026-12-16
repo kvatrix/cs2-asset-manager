@@ -22,6 +22,8 @@ def run(addon, context, folder):
     first.root['Left Hand'] = first.root['Hide Right'] = True
     assert ops.control(command='HAND_LOCK') == {'FINISHED'}
     first.root['Offset X'] = -2.0
+    angles = (0.25, -0.5, 0.125)
+    first.offset.delta_rotation_euler = angles
     first.bob_amount = .625
     view._hands(first).cs2_vm_glove_seed = 29
     view._hands(first).cs2_vm_glove_wear = .375
@@ -33,6 +35,7 @@ def run(addon, context, folder):
     assert ops.copy_settings() == {'FINISHED'}
     first.rig.cs2_skin_seed = 421
     first.root['Offset X'] = 1.0
+    first.offset.delta_rotation_euler = (0., 0., 0.)
     first.bob_amount = 1.25
     first.enabled = False
     assert ops.new_slot() == {'FINISHED'}
@@ -48,6 +51,7 @@ def run(addon, context, folder):
     assert ops.clip(command='INSERT', start=14, frames=22, blend_in=4) == {'FINISHED'}
     assert ops.paste_settings(hands=False, sleeves=False, motion=False, skin=False) == {'FINISHED'}
     assert second.root['Left Hand'] and second.root['Offset X'] == -2
+    assert tuple(second.offset.delta_rotation_euler) == angles
     assert second.gloves == 'glove_hardknuckle' and second.sleeves == 'NONE'
     assert second.bob_amount == 1 and not view.cs2_skins.skin_of(rig)
     assert ops.paste_settings() == {'FINISHED'}
@@ -82,6 +86,8 @@ def run(addon, context, folder):
     bpy.ops.wm.open_mainfile(filepath=path)
     scene = context.scene
     first, second, third = slots.instances(scene)
+    assert tuple(second.offset.delta_rotation_euler) == angles
+    assert not any(first.offset.delta_rotation_euler)
     assert slots.active(scene) == second and all(vm.bound == scene.camera for vm in (first, second, third))
     assert [len(view.clips.timeline_strips(vm)) for vm in (first, second, third)] == [1, 1, 0]
     assert second.rig.cs2_skin_seed == 513 and view._hands(second).cs2_vm_glove_skin == finish

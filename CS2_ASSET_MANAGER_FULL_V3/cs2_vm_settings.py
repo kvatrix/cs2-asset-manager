@@ -16,13 +16,14 @@ class CS2VM_OT_copy_settings(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         vm = slots.active(context.scene)
-        return bool(vm.root and vm.rig)
+        return bool(vm.root and vm.rig and vm.offset)
 
     def execute(self, context):
         vm = slots.active(context.scene)
         hands = view._hands(vm)
         data = dict(
             placement={k: vm.root[k] for k, *_ in view.PLACEMENT},
+            rotation=tuple(vm.offset.delta_rotation_euler),
             motion={k: getattr(vm, k) for k in ('enabled', *view.motion.PARAMS)},
             visibility={k: vm.root.get(k, False) for k in ('Hide Left', 'Hide Right')},
             hand_lock=bool(vm.root.get('Keep Same Hand')),
@@ -83,7 +84,7 @@ class CS2VM_OT_paste_settings(bpy.types.Operator):
             cls.poll_message_set("Copy settings from a Viewmodel first")
             return False
         vm = slots.active(context.scene)
-        return bool(vm.root and vm.rig and context.mode == 'OBJECT')
+        return bool(vm.root and vm.rig and vm.offset and context.mode == 'OBJECT')
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self, confirm_text="Paste")
@@ -125,6 +126,7 @@ class CS2VM_OT_paste_settings(bpy.types.Operator):
                 skipped.append(f"Sleeves: {exc}")
                 change = False
         if self.placement:
+            vm.offset.delta_rotation_euler = data['rotation']
             for name, value in data['placement'].items():
                 vm.root[name] = value
         if self.motion and not vm.baked:

@@ -35,6 +35,8 @@ Keep Same Hand on Mirror is enabled below the left/right controls.
 The skin browser groups New and Legacy models and keeps search within these tabs.
 Use Blender disclosure
 rows, native lists and keyframe indicators; no custom viewport overlay.
+In Placement, follow Offset Z with three native Rotation X/Y/Z angle rows
+before Mirror. Use the same axis lines as Offset (right, depth, up).
 Gloves use the existing skins window before and after import, with family filters,
 search, active selection outline and square Cycles thumbnails. Use the existing
 browser colors and 8-unit gutters. Size glove tiles to fill the window at roughly
