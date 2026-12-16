@@ -21,7 +21,9 @@ Viewmodel is a collapsed peer in CS2 Asset Manager. The instance dropdown and
 Add share the first row. Copy Settings and Paste Settings share the next row;
 Paste opens a native group checklist and is disabled before Copy. Keep camera
 and timeline specific to the destination. Camera and local asset choices
-precede Import Viewmodel. After import show the linked camera, Placement and Motion
+precede Import Viewmodel. Model uses the equipment picker's native icon view
+(scale 7, popup 6, labels on) for both import and replacement, sharing the
+same thumbnails in a single grid. After import show the linked camera, Placement and Motion
 disclosures, then Bake Motion or Return to Live. Use native property rows, Undo and
 keyframes; the equipment picker also offers direct import before setup. Motion
 belongs to the camera-relative rig only, with a single switch for a still pose.

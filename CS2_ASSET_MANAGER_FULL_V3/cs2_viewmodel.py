@@ -727,7 +727,7 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
                 row = setup.row()
                 row.enabled = not vm.baked
                 _button(row, 'BIND', f"Bind to {camera.name}", 'CONSTRAINT')
-            setup.prop(vm, "model")
+            setup.template_icon_view(vm, "model", show_labels=True, scale=7.0, scale_popup=6.0)
             if not vm.root:
                 gloves.draw(setup, context, None, vm.gloves)
                 _draw_sleeves(setup, vm)
@@ -814,8 +814,12 @@ def register():
     glove_items = addon.gloves_items + [('glove_fingerless', "Fingerless", ""),
                                        ('glove_fullfinger', "Full Finger", ""), ('glove_hardknuckle', "Hard Knuckle", ""),
                                        ('glove_hardknuckle_black', "Hard Knuckle Black", "")]
+    # Keep the original combined enum indices for saved scenes. The separate
+    # equipment pickers restart numbering at zero and can be search-filtered.
+    models = [(key, title, title, addon.item_icon('knives' if key.startswith('knife_') else 'weapons', key), i)
+              for i, (key, title, _) in enumerate(addon.weapon_items + addon.knife_items)]
     CS2Viewmodel.__annotations__.update(
-        model=EnumProperty(name="Model", items=addon.weapon_items + addon.knife_items, default='rif1'),
+        model=EnumProperty(name="Model", items=models, default='rif1'),
         gloves=EnumProperty(name="Gloves", items=glove_items, default='glove_sporty'),
         sleeves=EnumProperty(name="Sleeves", items=_sleeve_choices, default=0))
     clips.register(CS2Viewmodel)

@@ -24,7 +24,7 @@ if ($LASTEXITCODE -or $files.Count -lt 200) {throw 'Run in a Git checkout'}
 $files += @('cs2-assets.exe','Source2Viewer-CLI.exe','libSkiaSharp.dll','spirv-cross.dll') | ForEach-Object {"$module/tools/$_"}
 if ($files -match 'addon_prefs|__pycache__|\.pyc$|\.log$|\.blend1$') {throw 'Unexpected local files'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$target = Join-Path $dist 'CS2_Asset_Manager_3.1.1_Windows_x64.zip'
+$target = Join-Path $dist 'CS2_Asset_Manager_3.1.2_Windows_x64.zip'
 $part = "$target.$([guid]::NewGuid()).part"
 $zip = [IO.Compression.ZipFile]::Open($part,'Create')
 try {
