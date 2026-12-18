@@ -13,6 +13,7 @@ from . import cs2_stickers as decals
 
 _TAB = "Sticker Editor"
 _editors = {}
+_bindings = []
 
 
 def _session(context):
@@ -55,23 +56,34 @@ def _coordinates(mesh):
     return coords
 
 
-def _model_view(space, depsgraph, meshes, game):
-    evaluated = [ob.evaluated_get(depsgraph) for ob in meshes]
-    normal, up = (Vector((-1, 0, 0)), Vector((0, 0, 1))) if game else (
-        Vector((0, 0, -1)), Vector((0, -1, 0)))
-    world = evaluated[0].matrix_world
-    pose = [_coordinates(ob.data) for ob in evaluated]
-    if meshes[0].modifiers and len(meshes[0].data.vertices) == len(pose[0]):
+def _orientation(ob, world, pose, game):
+    normal, up = decals._axes(game)
+    if ob.modifiers and len(ob.data.vertices) == len(pose):
         # Object transforms don't contain the bones' rotations. Fit the
         # rest axes to the dominant rotation of the deformed body at this frame.
-        rest = _coordinates(meshes[0].data)
-        covariance = (pose[0] - pose[0].mean(axis=0)).T @ (rest - rest.mean(axis=0))
+        rest = _coordinates(ob.data)
+        covariance = (pose - pose.mean(axis=0)).T @ (rest - rest.mean(axis=0))
         u, _, vh = np.linalg.svd(covariance)
         if np.linalg.det(u @ vh) < 0:
             u[:, -1] *= -1
         oriented_basis = Matrix(u @ vh)
         normal, up = oriented_basis @ normal, oriented_basis @ up
-    rotation = _rotation(world.inverted_safe().transposed().to_3x3() @ normal, world.to_3x3() @ up)
+    return world.inverted_safe().transposed().to_3x3() @ normal, world.to_3x3() @ up
+
+
+def reverse_view(context, owner, ob):
+    if not _session(context):
+        return False
+    evaluated = ob.evaluated_get(context.evaluated_depsgraph_get())
+    normal, _ = _orientation(ob, evaluated.matrix_world, _coordinates(evaluated.data), owner.get('cs2_game_item'))
+    return normal.dot(context.space_data.region_3d.view_rotation @ Vector((0, 0, 1))) < 0
+
+
+def _model_view(space, depsgraph, meshes, game, reverse=False, area=None):
+    evaluated = [ob.evaluated_get(depsgraph) for ob in meshes]
+    pose = [_coordinates(ob.data) for ob in evaluated]
+    normal, up = _orientation(meshes[0], evaluated[0].matrix_world, pose[0], game)
+    rotation = _rotation(-normal if reverse else normal, up)
     inverse = rotation.inverted().to_matrix().to_4x4()
     oriented = []
     for ob, vertices in zip(evaluated, pose):
@@ -85,6 +97,16 @@ def _model_view(space, depsgraph, meshes, game):
     view.view_rotation = rotation
     view.view_location = rotation @ ((high + low) / 2)
     view.view_distance = size * 1.5
+    if area:
+        region, panel = _region(area, 'WINDOW'), _region(area, 'UI')
+        # Account for the N-panel only where it actually overlaps the viewport.
+        overlap = max(0, region.x + region.width - panel.x) if panel and panel.width > 1 else 0
+        width = region.width - overlap
+        if width > 100 and region.height > 100:
+            extent = high - low
+            per_pixel = max(extent.x / width, extent.y / region.height) / .8
+            view.view_distance = max(region.width, region.height) * per_pixel * space.lens / 72
+            view.view_location += rotation @ Vector((overlap * per_pixel / 2, 0, 0))
     # Keep a close view usable across local imports in inches and Game in metres.
     space.clip_start = size * .0001
     space.clip_end = size * 100
@@ -150,6 +172,9 @@ def _activate_sidebar(ptr, screen_uid):
         region = _region(area, 'UI')
         if region and area.type == 'VIEW_3D':
             region.active_panel_category = _TAB
+            with bpy.context.temp_override(window=win, area=area, region=_region(area, 'WINDOW')):
+                if _session(bpy.context):
+                    bpy.ops.cs2_sticker.editor_view(action='MODEL')
             area.tag_redraw()
 
 
@@ -242,6 +267,7 @@ class CS2_OT_sticker_editor_view(bpy.types.Operator):
     bl_label = "Sticker Editor View"
     action: EnumProperty(items=(
         ('MODEL', "Frame Model", "Fit the entire weapon in the orthographic view"),
+        ('SIDE', "Other Side", "View the opposite side without moving any stickers"),
         ('STICKER', "Frame Sticker", "Zoom to the active sticker on the posed weapon"),
         ('CLOSE', "Close Editor", "Close the window; keep edits on the weapon"),
     ))
@@ -265,14 +291,37 @@ class CS2_OT_sticker_editor_view(bpy.types.Operator):
         if not meshes:
             return {'CANCELLED'}
         depsgraph = context.evaluated_depsgraph_get()
-        if self.action == 'MODEL':
-            _model_view(space, depsgraph, meshes, owner.get('cs2_game_item'))
+        if self.action in {'MODEL', 'SIDE'}:
+            reverse = self.action == 'SIDE' and not reverse_view(context, owner, meshes[0])
+            _model_view(space, depsgraph, meshes, owner.get('cs2_game_item'), reverse, context.area)
         else:
             layer = decals.selected(owner)
             if not layer or not _frame_sticker(space, depsgraph, meshes, layer):
                 return {'CANCELLED'}
         context.area.tag_redraw()
         return {'FINISHED'}
+
+
+class CS2_OT_sticker_mouse(decals.Placement, bpy.types.Operator):
+    """Drag the selected sticker, Ctrl-wheel to scale, Shift-wheel to rotate"""
+    bl_idname = 'cs2_sticker.mouse'
+    bl_label = "Adjust Sticker"
+    bl_options = {'UNDO', 'BLOCKING', 'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return (_session(context) is not None and context.region and context.region.type == 'WINDOW'
+                and context.mode == 'OBJECT')
+
+    def invoke(self, context, event):
+        owner = _owner(context, _session(context))
+        item = decals.selected(owner) if owner else None
+        if not item or not item.image or not owner.is_editable:
+            return {'PASS_THROUGH'}
+        if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
+            decals._wheel(item, event)
+            return {'FINISHED'}
+        return self.begin(context, owner, event)
 
 
 class CS2_PT_sticker_editor(bpy.types.Panel):
@@ -294,15 +343,21 @@ class CS2_PT_sticker_editor(bpy.types.Panel):
             sticker = row.row(align=True)
             sticker.enabled = decals.selected(owner) is not None
             sticker.operator('cs2_sticker.editor_view', text="Frame Sticker").action = 'STICKER'
+            layout.operator('cs2_sticker.editor_view', text="View Other Side", icon='ORIENTATION_VIEW').action = 'SIDE'
             layout.separator()
-            decals.draw_controls(layout, owner)
+            if decals.selected(owner):
+                col = layout.column(align=True)
+                col.label(text="Click or drag on the weapon", icon='MOUSE_LMB')
+                col.label(text="Ctrl + Wheel: Scale", icon='MOUSE_MMB')
+                col.label(text="Shift + Wheel: Rotate", icon='MOUSE_MMB')
+            decals.draw_controls(layout, owner, editor=True)
         else:
             layout.label(text="Weapon unavailable", icon='INFO')
         layout.separator()
         layout.operator('cs2_sticker.editor_view', text="Close Editor", icon='X').action = 'CLOSE'
 
 
-_classes = (CS2_OT_sticker_open_editor, CS2_OT_sticker_editor_view, CS2_PT_sticker_editor)
+_classes = (CS2_OT_sticker_open_editor, CS2_OT_sticker_editor_view, CS2_OT_sticker_mouse, CS2_PT_sticker_editor)
 
 
 @persistent
@@ -314,9 +369,19 @@ def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
     bpy.app.handlers.load_pre.append(_clear_windows)
+    config = bpy.context.window_manager.keyconfigs.addon
+    if config:
+        keymap = config.keymaps.new(name='3D View', space_type='VIEW_3D')
+        for key, modifiers in [('LEFTMOUSE', {})] + [
+                (wheel, {mod: True}) for wheel in ('WHEELUPMOUSE', 'WHEELDOWNMOUSE') for mod in ('ctrl', 'shift')]:
+            binding = keymap.keymap_items.new(CS2_OT_sticker_mouse.bl_idname, key, 'PRESS', head=True, **modifiers)
+            _bindings.append((keymap, binding))
 
 
 def unregister():
+    for keymap, binding in _bindings:
+        keymap.keymap_items.remove(binding)
+    _bindings.clear()
     bpy.app.handlers.load_pre.remove(_clear_windows)
     for ptr, entry in tuple(_editors.items()):
         _close(ptr, entry[0])

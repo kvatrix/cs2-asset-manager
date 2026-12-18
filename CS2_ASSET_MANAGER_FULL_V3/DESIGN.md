@@ -52,8 +52,13 @@ Reuse the square picker for the CS2 catalog and Blender's image selector for
 custom art. Follow the layer list with Place on Surface and Remove, then native
 placement and finish rows. The crosshair and status bar indicate placement;
 Esc cancels. Use an isolated, orthographic Material Preview window for
-close-up placement with Frame Model and Frame Sticker together. Reuse
-the same layer controls and independent sticker clipboard in both views.
+close-up placement with Frame Model and Frame Sticker together. Fit the
+player-facing side in 80% of the space clear of the sidebar. View Other Side
+changes the view; Move to Other Side belongs to the selected layer. Only the
+isolated editor binds left click and drag directly to placement, Ctrl-wheel
+to scale and Shift-wheel to rotation. Show these bindings by the picker and
+keep numeric placement fields in a collapsed Transform panel. Reuse the
+same layer controls and independent sticker clipboard in both views.
 Keep the older UV slots in a separate collapsed disclosure.
 Use Blender disclosure
 rows, native lists and keyframe indicators; no custom viewport overlay.

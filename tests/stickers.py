@@ -2,11 +2,91 @@
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import addon_utils
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, geometry
+from mathutils.bvhtree import BVHTree
+
+
+def assert_sticker_side(ctx, decals, vm, ob, label):
+    item = decals.selected(vm.rig)
+    dg = ctx.evaluated_depsgraph_get()
+    camera = vm.bound.evaluated_get(dg).matrix_world
+    evaluated = ob.evaluated_get(dg)
+    mesh = ob.data
+    center = Vector(item.center)
+    # Intersect the body across its thickness at the actual sticker position.
+    # Infer the axis from the mesh and the player side from the posed camera distances.
+    vertices = [v.co for v in mesh.vertices]
+    spans = np.ptp(np.asarray(vertices), axis=0)
+    axis = int(spans.argmin())
+    across = Vector((0, 0, 0))
+    across[axis] = spans[axis] * 2
+    tree = BVHTree.FromPolygons(vertices, [tuple(t.vertices) for t in mesh.loop_triangles], all_triangles=True)
+
+    def surface(offset):
+        point, normal, index, _ = tree.ray_cast(center + offset, -offset)
+        assert index is not None, (label, offset)
+        tri = mesh.loop_triangles[index]
+        rest = [vertices[i] for i in tri.vertices]
+        pose = [evaluated.matrix_world @ evaluated.data.vertices[i].co for i in tri.vertices]
+        world = geometry.barycentric_transform(point, *rest, *pose)
+        facing = geometry.normal(*pose).dot(camera.translation - world)
+        return SimpleNamespace(world=world, point=point, normal=normal, facing=facing, tri=tri)
+
+    near, far = sorted((surface(across), surface(-across)), key=lambda s: (camera.translation - s.world).length)
+    assert near.facing > 0 > far.facing, (label, 'camera facing', near.facing, far.facing)
+    thickness = (near.point - far.point).length
+    assert thickness > 0, label
+    tolerance = thickness * .001
+    # Cast along the same chord in the animated scene, from both ends.
+    # hit() must return the first surface in bind space, not just the right object.
+    for side, other in ((near, far), (far, near)):
+        delta = side.world - other.world
+        hit = decals.hit(ctx, vm.rig, side.world + 4 * delta, -delta.normalized(), camera.col[1].xyz)
+        assert hit and hit[0] == ob, (label, side.point)
+        assert (hit[1] - side.point).length < tolerance, (label, side.point, hit[1])
+        assert hit[2].dot(side.normal) > .99, (label, side.normal, hit[2])
+
+    assert (center - near.point).length < tolerance, (label, 'ADD', center, 'player side', near.point)
+    assert Vector(item.normal).dot(near.normal) > .99, (label, item.normal, near.normal)
+    # The projected center must also land on the camera-facing triangle.
+    attr = evaluated.data.attributes[item.uid].data
+    projected = geometry.barycentric_transform(near.point, *(vertices[i] for i in near.tri.vertices),
+                                              *(attr[i].vector for i in near.tri.loops))
+    assert projected.length < .001, (label, projected)
+    assert all(attr[i].vector.z > item.depth for i in far.tri.loops), label
+    item.angle, item.scale, item.wear = .5, .75, .25
+    material = ob.active_material
+    for surface_hit in (far, near):
+        assert bpy.ops.cs2_sticker.edit(weapon=vm.rig.name, action='FLIP') == {'FINISHED'}
+        assert (Vector(item.center) - surface_hit.point).length < tolerance, label
+        assert Vector(item.normal).dot(surface_hit.normal) > .99, label
+        assert ob.active_material == material and (item.angle, item.scale, item.wear) == (.5, .75, .25)
+
+
+def assert_viewmodel_sides(ctx, skins, mode, key):
+    vm = ctx.scene.cs2_vm
+    edit = bpy.ops.cs2_sticker.edit
+    for model, name in (('pist1', 'Glock-18'), ('rif1', 'AK-47')):
+        vm.model = model
+        assert bpy.ops.cs2_vm.import_model() == {'FINISHED'}
+        rig = vm.rig
+        assert bool(rig.get('cs2_game_item')) == (mode == 'GAME')
+        assert rig.animation_data.action.name.split('.')[0] == 'firstperson_idle'
+        hd, legacy = skins.skin_meshes(rig)
+        for generation, group in (('HD', hd), ('Legacy', legacy)):
+            label = f'{mode} {name} {generation}'
+            skins._show_model(hd, legacy, group)
+            ctx.scene.frame_set(10)
+            assert len(group) == 1 and skins.export_meshes(rig) == group, label
+            assert edit(weapon=rig.name, action='ADD', key=key) == {'FINISHED'}
+            assert_sticker_side(ctx, skins.stickers, vm, group[0], label)
+            assert edit(weapon=rig.name, action='REMOVE') == {'FINISHED'}
+            print('PASS idle sticker side and both nearest hits:', label)
 
 
 def assert_wear_curve(item, mat):
@@ -201,6 +281,7 @@ def run(folder, mode):
         assert abs(decals.selected(vm).wear - .3) < 1e-6
         assert scene.camera == camera and scene.frame_current == frame
         assert vm.parent == root and vm.animation_data == animation
+        assert_viewmodel_sides(ctx, skins, mode, key)
     b = browser.Browser()
     b.section = 'SKINS'
     b.skin_entries = [('a', 'Blue Sky', 'Rare'), ('b', 'Blue Sea', 'Rare')]

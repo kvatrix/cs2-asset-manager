@@ -1,5 +1,6 @@
 """Editable surface projections. Store the hit in undeformed mesh space so the
 print follows the existing rig, including moving parts, without extra objects."""
+from math import cos, radians, sin
 import uuid
 
 import bpy
@@ -325,37 +326,87 @@ def rebuild(owner, decals=None):
         skins.update_skin(owner)
 
 
-def _anchor(item, ob, center, normal, up):
+def _anchor(item, ob, center, normal, up, *, offset=(0., 0.)):
     normal = normal.normalized()
     tangent = up - normal * up.dot(normal)
     item.normal = normal
     item.up = tangent.normalized() if tangent.length > 1e-6 else normal.orthogonal().normalized()
     item.center = center
     item.left = _is_left(ob)
-    item.x = item.y = 0
+    # Avoid tagging every shader node on every mouse move.
+    if item.x != offset[0]:
+        item.x = offset[0]
+    if item.y != offset[1]:
+        item.y = offset[1]
 
 
-def _initial(item, ob):
-    mesh = ob.data
-    spans = Vector(mesh.texspace_size) * 2
-    axis = min(range(3), key=lambda i: spans[i])
-    normal = Vector((0, 0, 0))
-    normal[axis] = -1
-    face = max(mesh.polygons, key=lambda f: f.area * max(0, f.normal.dot(normal)))
-    up = Vector((0, 0, 1)) if axis != 2 else Vector((0, -1, 0))
-    item.width = max(.00001, min(max(spans)*.09, sorted(spans)[1]*.19))
-    # Start on the exterior, even when the broadest polygon is under a cover.
+def _axes(game):
+    # Player-facing side and top in each exporter's bind coordinates.
+    if game:
+        return Vector((1, 0, 0)), Vector((0, 0, 1))
+    return Vector((0, 0, 1)), Vector((0, -1, 0))
+
+
+def _outside(mesh, origin, side, spacing=None):
     tree = BVHTree.FromPolygons([v.co for v in mesh.vertices],
                                [tuple(t.vertices) for t in mesh.loop_triangles], all_triangles=True)
-    point, outward, _, _ = tree.ray_cast(face.center + normal*max(spans), -normal)
+    start = origin + side * (Vector(mesh.texspace_size).length * 3)
+    if spacing is not None:
+        # Try the adjacent slot on real geometry, never offset into empty air.
+        point, outward, _, _ = tree.ray_cast(start + spacing, -side)
+        if point is not None and outward.dot(side) > .5:
+            return point, outward
+    point, outward, _, _ = tree.ray_cast(start, -side)
+    return point, outward
+
+
+def _initial(item, ob, reverse=False):
+    mesh = ob.data
+    spans = Vector(mesh.texspace_size) * 2
+    normal, up = _axes(item.id_data.get('cs2_game_item'))
+    if reverse:
+        normal.negate()
+    face = max(mesh.polygons, key=lambda f: f.area * max(0, f.normal.dot(normal))**4)
+    item.width = max(.00001, min(max(spans)*.09, sorted(spans)[1]*.19))
+    # Start on the exterior, even when the broadest polygon is under a cover.
+    count = len(item.id_data.cs2_decals)
+    slot = (count // 2) * (-1 if count % 2 == 0 else 1)
+    spacing = up.cross(normal) * (slot * item.width) if slot else None
+    point, outward = _outside(mesh, face.center, normal, spacing)
     _anchor(item, ob, point if point is not None else face.center,
             outward if outward is not None else face.normal, up)
 
 
-def hit(context, owner, origin, direction, view_up):
-    """Map the evaluated triangle back to bind space, not the pose at this frame."""
+def _flip(owner, item):
+    side, up = _axes(owner.get('cs2_game_item'))
+    if side.dot(Vector(item.normal)) > 0:
+        side.negate()
+    vertical = Vector(item.up)
+    pivot = Vector(item.center) + item.width * (vertical.cross(Vector(item.normal)) * item.x + vertical * item.y)
+    candidates = []
+    for ob in skins.export_meshes(owner):
+        if _is_left(ob) == item.left and ob.data.polygons:
+            point, normal = _outside(ob.data, pivot, side)
+            if point is not None and normal.dot(side) > .05:
+                candidates.append((ob, point, normal))
+    if not candidates:
+        raise ValueError("No opposite surface here. Place the sticker on the model first")
+    ob, point, normal = max(candidates, key=lambda hit: hit[1].dot(side))
+    _anchor(item, ob, point, normal, up)
+    _refresh_projection(owner, item)
+
+
+def _refresh_projection(owner, item):
+    # Only the moved layer's corner data changes; keep compiled materials alive.
+    for ob in skins.export_meshes(owner):
+        if _is_left(ob) == item.left:
+            _own_mesh(ob)
+            _project(ob, item)
+
+
+def _surfaces(context, owner):
+    """Snapshot one gesture. Never keep evaluated RNA references across mesh updates."""
     dg = context.evaluated_depsgraph_get()
-    closest = None
     space = context.space_data
     viewport = space if space and space.type == 'VIEW_3D' else None
     for ob in skins.export_meshes(owner):
@@ -365,17 +416,26 @@ def hit(context, owner, origin, direction, view_up):
         mesh = evaluated.data
         if len(mesh.vertices) != len(ob.data.vertices):
             continue
-        inv = evaluated.matrix_world.inverted_safe()
         triangles = [tuple(t.vertices) for t in mesh.loop_triangles]
-        tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], triangles, all_triangles=True)
+        vertices = [v.co.copy() for v in mesh.vertices]
+        tree = BVHTree.FromPolygons(vertices, triangles, all_triangles=True)
+        world = evaluated.matrix_world.copy()
+        yield ob, world, world.inverted_safe(), vertices, triangles, tree
+
+
+def hit(context, owner, origin, direction, view_up, surfaces=None):
+    """Map the closest evaluated triangle back to the original bind space."""
+    closest = None
+    for ob, world, inv, vertices, triangles, tree in (
+            _surfaces(context, owner) if surfaces is None else surfaces):
         point, _, index, _ = tree.ray_cast(inv @ origin, inv.to_3x3() @ direction)
         if index is None:
             continue
-        dist = (evaluated.matrix_world @ point - origin).length
+        dist = (world @ point - origin).length
         if closest and closest[0] <= dist:
             continue
         ids = triangles[index]
-        pose = [mesh.vertices[i].co for i in ids]
+        pose = [vertices[i] for i in ids]
         rest = [ob.data.vertices[i].co for i in ids]
         center = geometry.barycentric_transform(point, *pose, *rest)
         upper = geometry.barycentric_transform(point + inv.to_3x3() @ view_up, *pose, *rest)
@@ -578,6 +638,19 @@ class CS2_OT_decal(bpy.types.Operator):
                     return {'CANCELLED'}
                 _erase(owner, owner.cs2_sticker_index)
                 return {'FINISHED'}
+            if self.action == 'FLIP':
+                item = selected(owner)
+                if not item:
+                    return {'CANCELLED'}
+                try:
+                    _flip(owner, item)
+                except ValueError as exc:
+                    self.report({'WARNING'}, str(exc))
+                    return {'CANCELLED'}
+                from . import cs2_sticker_editor as editor
+                if editor._session(context):
+                    bpy.ops.cs2_sticker.editor_view(action='STICKER')
+                return {'FINISHED'}
             ob = next((o for o in skins.export_meshes(owner) if o.visible_get() and o.data.polygons), None)
             if not ob:
                 raise ValueError("No visible model surface")
@@ -599,8 +672,8 @@ class CS2_OT_decal(bpy.types.Operator):
                     if params['ints'].get('g_bHolographicSticker0'):
                         item.mask = _texture(params, 'g_tSfxMaskSticker0')
                         item.spectrum = _texture(params, 'g_tHoloSpectrumSticker0', color=True)
-                _initial(item, ob)
-                item.x = len(owner.cs2_decals) // 2 * (-1 if len(owner.cs2_decals) % 2 == 0 else 1)
+                from . import cs2_sticker_editor as editor
+                _initial(item, ob, editor.reverse_view(context, owner, ob))
                 item.uid = 'cs2_decal_' + uuid.uuid4().hex
                 owner.cs2_sticker_index = len(owner.cs2_decals)-1
                 rebuild(owner)
@@ -613,8 +686,134 @@ class CS2_OT_decal(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class CS2_OT_decal_place(bpy.types.Operator):
-    """Click a surface in the 3D view to reposition this sticker. Esc cancels"""
+def _grab_offset(item, ob, center, normal, _up):
+    """Keep the point under the cursor when grabbing the active sticker away from its center."""
+    n, up = Vector(item.normal), Vector(item.up)
+    delta = (center - Vector(item.center)) / item.width
+    if _is_left(ob) != item.left or n.dot(normal) <= .05 or abs(delta.dot(n)) >= item.depth:
+        return None
+    x, y = delta.dot(up.cross(n)) - item.x, delta.dot(up) - item.y
+    c, s = cos(item.angle), sin(item.angle)
+    w, h = item.image.size
+    unit = .5 * item.scale / max(w, h, 1)
+    if abs(c*x + s*y) <= unit*w and abs(c*y - s*x) <= unit*h:
+        return -x, -y
+    return None
+
+
+def _wheel(item, event):
+    step = 1 if event.type == 'WHEELUPMOUSE' else -1
+    if event.shift:
+        item.angle += radians(5 * step)
+    else:
+        item.scale *= 1.1 ** step
+
+
+class Placement:
+    """One undo step per drag, including adjustments during the gesture."""
+    def begin(self, context, owner, event=None):
+        item = selected(owner)
+        if not item or not item.image or not context.area or context.area.type != 'VIEW_3D':
+            return {'CANCELLED'}
+        self.weapon, self.uid = owner.name, item.uid
+        self.area = context.area
+        self.surfaces = None
+        self.dragging = False
+        self.changed = False
+        self.before = (tuple(item.center), tuple(item.normal), tuple(item.up), item.left,
+                       item.x, item.y, item.scale, item.angle)
+        if event and not self._move(context, owner, item, event):
+            return {'PASS_THROUGH'}
+        context.window.cursor_modal_set('CROSSHAIR')
+        context.workspace.status_text_set("Click or drag on weapon   •   Wheel: scale   •   Shift Wheel: rotate   •   Esc: cancel")
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def _move(self, context, owner, item, event):
+        region = next((r for r in self.area.regions if r.type == 'WINDOW'), None)
+        if not region:
+            return False
+        xy = event.mouse_x - region.x, event.mouse_y - region.y
+        if not (0 <= xy[0] < region.width and 0 <= xy[1] < region.height):
+            return False
+        for other in self.area.regions:
+            if (other.type in {'UI', 'TOOLS', 'HEADER', 'TOOL_HEADER', 'ASSET_SHELF'}
+                    and other.width > 1 and other.height > 1
+                    and other.x <= event.mouse_x < other.x + other.width
+                    and other.y <= event.mouse_y < other.y + other.height):
+                return False
+        rv = self.area.spaces.active.region_3d
+        origin = view3d_utils.region_2d_to_origin_3d(region, rv, xy)
+        direction = view3d_utils.region_2d_to_vector_3d(region, rv, xy)
+        if self.surfaces is None:
+            self.surfaces = tuple(_surfaces(context, owner))
+        result = hit(context, owner, origin, direction, rv.view_rotation @ Vector((0, 1, 0)), self.surfaces)
+        if not result:
+            return False
+        if not self.dragging:
+            self.dragging = True
+            self.grab = _grab_offset(item, *result)
+            self.start = xy
+            if self.grab:
+                return True
+        if self.grab and not self.changed and (Vector(xy) - Vector(self.start)).length < 3:
+            return True
+        left = item.left
+        _anchor(item, *result, offset=self.grab or (0., 0.))
+        if left != item.left:
+            rebuild(owner)
+        else:
+            _refresh_projection(owner, item)
+        self.changed = True
+        self.area.tag_redraw()
+        return True
+
+    def _finish(self, context):
+        self.surfaces = None
+        context.window.cursor_modal_restore()
+        context.workspace.status_text_set(None)
+
+    def cancel(self, context):
+        self._finish(context)
+        owner = context.scene.objects.get(self.weapon)
+        if not owner or not self.changed:
+            return
+        item = next((i for i in owner.cs2_decals if i.uid == self.uid), None)
+        if item:
+            left = item.left
+            (item.center, item.normal, item.up, item.left,
+             item.x, item.y, item.scale, item.angle) = self.before
+            if left != item.left:
+                rebuild(owner)
+            else:
+                _refresh_projection(owner, item)
+
+    def modal(self, context, event):
+        owner = context.scene.objects.get(self.weapon)
+        item = selected(owner) if owner else None
+        if (event.type in {'ESC', 'RIGHTMOUSE', 'WINDOW_DEACTIVATE'}
+                or not item or item.uid != self.uid or self.area.type != 'VIEW_3D'):
+            self.cancel(context)
+            return {'CANCELLED'}
+        if not self.dragging:
+            if event.type != 'LEFTMOUSE' or event.value != 'PRESS':
+                return {'PASS_THROUGH'}
+            if not self._move(context, owner, item, event):
+                self.surfaces = None
+                context.workspace.status_text_set("Click the selected weapon   •   Esc: cancel")
+        elif event.type == 'LEFTMOUSE' and event.value == 'RELEASE':
+            self._finish(context)
+            return {'FINISHED'} if self.changed else {'CANCELLED'}
+        elif event.type == 'MOUSEMOVE':
+            self._move(context, owner, item, event)
+        elif event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}:
+            _wheel(item, event)
+            self.changed = True
+        return {'RUNNING_MODAL'}
+
+
+class CS2_OT_decal_place(Placement, bpy.types.Operator):
+    """Click or drag the sticker on the visible surface. Release to place, Esc to cancel"""
     bl_idname = 'cs2_sticker.place'
     bl_label = "Place on Surface"
     bl_options = {'UNDO', 'BLOCKING'}
@@ -622,51 +821,7 @@ class CS2_OT_decal_place(bpy.types.Operator):
 
     def invoke(self, context, event):
         owner = context.scene.objects.get(self.weapon)
-        if not owner or not selected(owner) or not context.area or context.area.type != 'VIEW_3D':
-            return {'CANCELLED'}
-        self.uid = selected(owner).uid
-        self.area = context.area
-        context.window.cursor_modal_set('CROSSHAIR')
-        context.workspace.status_text_set("Click model to place sticker   •   Esc / Right click to cancel")
-        context.window_manager.modal_handler_add(self)
-        return {'RUNNING_MODAL'}
-
-    def cancel(self, context):
-        context.window.cursor_modal_restore()
-        context.workspace.status_text_set(None)
-
-    def modal(self, context, event):
-        owner = context.scene.objects.get(self.weapon)
-        if event.type in {'ESC', 'RIGHTMOUSE'} or not owner or not selected(owner) or selected(owner).uid != self.uid:
-            self.cancel(context)
-            return {'CANCELLED'}
-        if event.type != 'LEFTMOUSE' or event.value != 'PRESS':
-            return {'PASS_THROUGH'}
-        region = next((r for r in self.area.regions if r.type == 'WINDOW'), None)
-        if region is None:
-            self.cancel(context)
-            return {'CANCELLED'}
-        for other in self.area.regions:
-            if (other.type in {'UI', 'TOOLS', 'HEADER', 'TOOL_HEADER', 'ASSET_SHELF'}
-                    and other.width > 1 and other.height > 1
-                    and other.x <= event.mouse_x < other.x + other.width
-                    and other.y <= event.mouse_y < other.y + other.height):
-                return {'PASS_THROUGH'}
-        xy = event.mouse_x - region.x, event.mouse_y - region.y
-        if not (0 <= xy[0] < region.width and 0 <= xy[1] < region.height):
-            return {'PASS_THROUGH'}
-        rv = self.area.spaces.active.region_3d
-        origin = view3d_utils.region_2d_to_origin_3d(region, rv, xy)
-        direction = view3d_utils.region_2d_to_vector_3d(region, rv, xy)
-        result = hit(context, owner, origin, direction, rv.view_rotation @ Vector((0, 1, 0)))
-        if not result:
-            context.workspace.status_text_set("Click the selected model   •   Esc to cancel")
-            return {'RUNNING_MODAL'}
-        self.cancel(context)
-        _anchor(selected(owner), *result)
-        rebuild(owner)
-        self.area.tag_redraw()
-        return {'FINISHED'}
+        return self.begin(context, owner) if owner else {'CANCELLED'}
 
 
 def draw(layout, owner):
@@ -679,7 +834,7 @@ def draw(layout, owner):
     draw_controls(body, owner)
 
 
-def draw_controls(body, owner):
+def draw_controls(body, owner, *, editor=False):
     row = body.row(align=True)
     copy = row.row(align=True)
     copy.enabled = bool(owner.cs2_decals)
@@ -706,9 +861,21 @@ def draw_controls(body, owner):
     if not item:
         return
     row = body.row(align=True)
-    row.operator('cs2_sticker.place', icon='PIVOT_CURSOR').weapon = owner.name
+    if editor:
+        button(row, 'FLIP', "Move to Other Side", 'ARROW_LEFTRIGHT')
+    else:
+        row.operator('cs2_sticker.place', icon='PIVOT_CURSOR').weapon = owner.name
     button(row, 'REMOVE', "", 'TRASH')
-    for name in ('x', 'y', 'scale', 'angle', 'depth', 'opacity', 'wear', 'roughness', 'metal'):
+    if not editor:
+        button(body, 'FLIP', "Move to Other Side", 'ARROW_LEFTRIGHT')
+    transform = body
+    if editor:
+        header, transform = body.panel("cs2_sticker_transform", default_closed=True)
+        header.label(text="Transform")
+    if transform:
+        for name in ('x', 'y', 'scale', 'angle', 'depth'):
+            transform.prop(item, name)
+    for name in ('opacity', 'wear', 'roughness', 'metal'):
         body.prop(item, name, slider=name == 'wear')
     if item.mask and item.spectrum:
         body.prop(item, 'holo')
