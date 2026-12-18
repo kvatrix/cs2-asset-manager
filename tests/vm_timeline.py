@@ -13,7 +13,7 @@ import bpy
 sys.dont_write_bytecode = True
 package = sys.modules['timeline_test'] = ModuleType('timeline_test')
 package.__path__ = [str(Path(__file__).resolve().parents[1] / 'CS2_ASSET_MANAGER_FULL_V3')]
-from timeline_test import cs2_vm_clips as clips, cs2_vm_fx as fx
+from timeline_test import cs2_vm_clips as clips, cs2_vm_fx as fx, cs2_maza as packs
 
 
 class TestViewmodel(bpy.types.PropertyGroup):
@@ -220,12 +220,82 @@ def cleanup():
     assert len(ad.nla_tracks) == 7
 
 
+def source_windows():
+    scene = bpy.context.scene
+    vm = scene.cs2_vm
+    scene.frame_set(10)
+    vm.clip = 'csgo_sway'
+    assert (vm.clip_source_in, vm.clip_source_out, vm.clip_frames) == (1, 11, 10)
+    vm.clip_source_in = 6
+    vm.clip_source_out = 9
+    assert vm.clip_frames == 3
+    # This clip interpolates 0 -> 8 over 10 source frames. Source frame 6 is
+    # halfway through, and the strip must begin at that pose, not at frame 1.
+    strip = run('ADD')
+    assert (strip.action_frame_start, strip.action_frame_end) == (6, 9)
+    assert ranges() == [(10, 13)]
+    check_pose(10, 4)
+    assert tuple(strip.action.frame_range) == (1, 11)
+    vm.clip = 'nod'
+    assert (vm.clip_source_in, vm.clip_source_out, vm.clip_frames) == (1, 13, 12)
+    run('ADD')
+    vm.clip_index = 0
+    run('EDIT', source_in=7, source_out=11, match_source=True)
+    assert (strip.action_frame_start, strip.action_frame_end) == (7, 11)
+    assert ranges() == [(10, 14), (14, 26)]
+    run('DOWN')
+    strip = clips._selected(vm)
+    assert (strip.action_frame_start, strip.action_frame_end) == (7, 11)
+    assert ranges() == [(10, 22), (22, 26)]
+    run('REMOVE')
+    run('REMOVE')
+    vm.clip = 'csgo_sway'
+    vm.clip_source_in = 4
+    vm.clip_source_out = 8
+    vm.clip_frames = 16
+    run('FULL_SOURCE')
+    assert (vm.clip_source_in, vm.clip_source_out, vm.clip_frames) == (1, 11, 16)
+    run('AUTO')
+    assert vm.clip_frames == 10
+    strip = run('INSERT', start=5.5, source_in=4.5, source_out=8.5, blend_in=0, blend_out=0)
+    assert ranges() == [(5.5, 9.5)]
+    assert (strip.action_frame_start, strip.action_frame_end) == (4.5, 8.5)
+    run('REMOVE')
+
+
+def legacy_selection():
+    vm = bpy.context.scene.cs2_vm
+    clips.reset(vm)
+    current = TestViewmodel.__annotations__['clip']
+    TestViewmodel.clip = bpy.props.EnumProperty(
+        items=lambda vm, context: clips._items(tuple(clips._sources(vm.rig))), options=set())
+    vm.clip = 'idle'
+    assert vm.is_property_set('clip') and 'clip_key' not in vm
+    with TemporaryDirectory() as work:
+        path = str(Path(work) / 'legacy_selection.blend')
+        bpy.ops.wm.save_as_mainfile(filepath=path, check_existing=False)
+        TestViewmodel.clip = current
+        bpy.ops.wm.open_mainfile(filepath=path)
+        vm = bpy.context.scene.cs2_vm
+        original = packs.catalog
+        packs.catalog = lambda rig, imported: ({'draw': packs.Source(Path('fixture.vpk'), 'draw', 'idle', 1)}, '')
+        try:
+            assert clips._choices(vm, bpy.context)[0][0] == 'draw'
+            assert vm.clip == 'idle' and 'clip_key' not in vm
+            vm.clip = 'draw'
+            assert vm['clip_key'] == vm.clip == 'draw'
+        finally:
+            packs.catalog = original
+
+
 fixture()
 sequence()
 round_trip()
 cleanup()
+source_windows()
+legacy_selection()
 del bpy.types.Scene.cs2_vm
 bpy.utils.unregister_class(TestViewmodel)
 fx.unregister()
 clips.unregister()
-print('PASS: Viewmodel timeline, evaluated NLA blends and .blend round trip')
+print('PASS: Viewmodel timeline, source trims, evaluated NLA blends and legacy selection migration')

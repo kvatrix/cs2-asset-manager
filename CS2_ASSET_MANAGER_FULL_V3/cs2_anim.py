@@ -364,7 +364,8 @@ def held_weapons(skeleton):
 # ----------------------------------------------------------------------------------------------
 
 def game_vpk_path():
-    path = gd.find_game_vpk(getattr(prefs(), "cs2_game_path", ""))
+    from . import game_assets
+    path = game_assets.data_archive()
     if not path:
         raise RuntimeError("CS2 not found. Set the game folder in the add-on preferences (…/game/csgo).")
     return path

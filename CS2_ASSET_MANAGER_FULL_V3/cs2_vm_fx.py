@@ -1,10 +1,15 @@
 """Editable Blender shot cues. Native constraints, shape keys and simple drivers
 keep playback deterministic on scrubs, in saved scenes and during rendering."""
 import ctypes as ct
+from functools import lru_cache
+from pathlib import PurePosixPath
+
 from . import cs2_native
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.app.handlers import persistent
+from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty,
+                       IntProperty, PointerProperty, StringProperty)
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
@@ -24,6 +29,10 @@ _PALETTE = (
 )
 _STYLES = [('NONE', "None", "No impact particles", 0), ('SPARKS', "Sparks", "Bright flecks", 1),
            ('DUST', "Dust", "Stone fragments", 2), ('BLOOD', "Blood", "Stylized red droplets", 3)]
+_FLASH_WINDOW = '-0.5<=t<1.5'
+_FLASH_FALLOFF = 'max(0,1-0.65*max(t,0))'
+_LOOK = ('style', 'size', 'flash_size', 'width', 'life', 'delay', 'flash', 'tracer',
+         'light_enabled', 'light_power', 'light_color', 'light_radius')
 
 
 class _Element(ct.Structure):
@@ -141,6 +150,12 @@ class CS2VMShotSettings(bpy.types.PropertyGroup):
     size: FloatProperty(name="Impact Size", min=.01, soft_max=4., default=1., options=set(), update=_refresh)
     flash_size: FloatProperty(name="Flash Size", min=.01, soft_max=3., default=.82, options=set(), update=_refresh)
     width: FloatProperty(name="Tracer Width", min=.01, soft_max=4., default=1., options=set(), update=_refresh)
+    light_enabled: BoolProperty(name="Muzzle Light", default=True, options=set(), update=_refresh,
+                                description="Light the scene during this muzzle flash")
+    light_power: FloatProperty(name="Power (W)", min=0., soft_max=100., default=24., options=set(), update=_refresh)
+    light_color: FloatVectorProperty(name="Color", subtype='COLOR', size=3, min=0., max=1.,
+                                     default=(1., .38, .08), options=set(), update=_refresh)
+    light_radius: FloatProperty(name="Radius (m)", min=0., soft_max=.5, default=.08, options=set(), update=_refresh)
 
 
 class CS2VMShotPart(bpy.types.PropertyGroup):
@@ -151,6 +166,7 @@ class CS2VMShot(bpy.types.PropertyGroup):
     target: PointerProperty(type=bpy.types.Object)
     parts: CollectionProperty(type=CS2VMShotPart)
     strip: StringProperty(options=set())
+    light: PointerProperty(type=bpy.types.Object)
 
 
 def _drive(owner, path, index, expression, target, variables):
@@ -211,33 +227,109 @@ def _visible(obj, target, condition, **args):
         _drive(obj, prop, -1, f'not ({condition})', target, {'t':'["age"]', **args})
 
 
-def _anchor(obj, rig, bone):
+def _anchor(obj, target, bone=''):
     con = obj.constraints.new('COPY_LOCATION')
-    con.target, con.subtarget = rig, bone
+    con.target, con.subtarget = target, bone
     con.head_tail = 0.
 
 
-def _build(vm, shot, seed, bone):
+@lru_cache(maxsize=1)
+def _model_archive(path):
+    from . import cs2_gamedata as gd
+    return gd.VPK(path, {'vmdl_c'})
+
+
+@lru_cache(maxsize=64)
+def _attachments(archive, resource):
+    from . import cs2_gamedata as gd
+    if resource not in archive.entries:
+        # Some cached imports only recorded the model basename.
+        name = '/' + PurePosixPath(resource).name
+        resource = next((path for path in archive.entries
+                         if path.startswith('weapons/models/') and path.endswith(name)), None)
+    if not resource:
+        return {}
+    raw = archive.read(resource)
+    mesh = gd.resource_blocks(raw).get('MDAT')
+    if not mesh:
+        return {}
+    offset, size = mesh
+    return {entry['key']: entry['value'] for entry in gd.read_kv3(raw[offset:offset+size]).get('m_attachments', ())
+            if entry['key'] in {'muzzle_flash', 'muzzle_flash2'} and entry['value']['m_nInfluences'] == 1}
+
+
+def _muzzle(vm, strip):
+    rig = vm.rig
+    key = clips._key(strip.action) if strip and strip.action else ''
+    left = 'shoot_left' in key
+    if 'muzzle' in rig.pose.bones:
+        return ('muzzle2' if left and 'muzzle2' in rig.pose.bones else 'muzzle'), None
+
+    # Game GLTFs omit attachment nodes. The VMDL stores this point in the
+    # animated bone's local space, with inches for the offset.
+    from . import game_assets
+    path = game_assets.archive()
+    if not path:
+        raise ValueError("Set the CS2 Game Folder to locate the muzzle attachment")
+    resource = rig.get('cs2_game_resource') or rig.name
+    resource = resource.split('.vmdl_c')[0] + '.vmdl_c'
+    attachments = _attachments(_model_archive(path), resource)
+    primary = attachments.get('muzzle_flash')
+    secondary = attachments.get('muzzle_flash2')
+    if primary and secondary:
+        # Dual pistols use different bones; suppressors use a second point
+        # farther along the same bone, for the default attached model.
+        same_bone = primary['m_influenceNames'][0] == secondary['m_influenceNames'][0]
+        if left or (same_bone and 'unsil' not in key):
+            primary = secondary
+    if primary:
+        bone = primary['m_influenceNames'][0]
+        if bone in rig.pose.bones:
+            return bone, Vector(primary['m_vInfluenceOffsets'][0]) * .0254
+    raise ValueError("This model has no supported muzzle attachment")
+
+
+def _light_drivers(vm, shot, light):
+    point, lamp = shot.target, light.data
+    condition = f'on and lit and p>0 and {_FLASH_WINDOW}'
+    args = {'on': 'flash', 'lit': 'light_enabled', 'p': 'light_power'}
+    _visible(light, point, condition, **args)
+    _drive(lamp, 'energy', -1, f'p*{_FLASH_FALLOFF} if {condition} else 0',
+           point, {'t': '["age"]', **args})
+    for channel in range(3):
+        _drive(lamp, 'color', channel, 'c', point, {'c': f'light_color[{channel}]'})
+    from .cs2_viewmodel import _drive as bind
+    bind(lamp, 'shadow_soft_size', -1, 'radius/units',
+         [('radius', point, 'cs2_shot.light_radius'), ('units', vm.id_data, 'unit_settings.scale_length')])
+    shot.light = light
+
+
+def _build(vm, shot, seed, bone, offset):
     point = shot.target
     units = vm.id_data.unit_settings.scale_length
+    anchor = vm.rig
+    if offset is not None:
+        anchor = _object(vm, shot, "Muzzle")
+        anchor.hide_select = True
+        anchor.hide_viewport = True
+        anchor.hide_render = True
+        anchor.location = offset / units
+        con = anchor.constraints.new('COPY_TRANSFORMS')
+        con.target, con.subtarget = vm.rig, bone
+        con.mix_mode = 'BEFORE_FULL'
+        bone = ''
     flash = _mesh(vm, shot, 0, seed, "Flash")
-    _anchor(flash, vm.rig, bone)
+    _anchor(flash, anchor, bone)
     con = flash.constraints.new('DAMPED_TRACK')
     con.target, con.track_axis = point, 'TRACK_Y'
-    _visible(flash, point, 'on and -0.5<=t<1.5', on='flash')
-    falloff = 'max(0,1-0.65*max(t,0))'
+    _visible(flash, point, f'on and {_FLASH_WINDOW}', on='flash')
     for axis in range(3):
-        _drive(flash, 'scale', axis, f's*{falloff}/{units}', point, {'s':'flash_size', 't':'["age"]'})
-    lamp = bpy.data.lights.new("FX • Bounce", 'POINT')
-    light = _object(vm, shot, "Bounce", lamp)
-    lamp.color = (1., .38, .08)
-    lamp.shadow_soft_size = .08 / units
-    _anchor(light, vm.rig, bone)
-    _drive(lamp, 'energy', -1, f'4*s*s*{falloff} if on and -0.5<=t<1.5 else 0',
-           point, {'s':'flash_size', 't':'["age"]', 'on':'flash'})
-    _visible(light, point, 'on and -0.5<=t<1.5', on='flash')
+        _drive(flash, 'scale', axis, f's*{_FLASH_FALLOFF}/{units}', point, {'s':'flash_size', 't':'["age"]'})
+    light = _object(vm, shot, "Muzzle Light", bpy.data.lights.new("FX • Muzzle Light", 'POINT'))
+    _anchor(light, anchor, bone)
+    _light_drivers(vm, shot, light)
     tracer = _mesh(vm, shot, 1, seed, "Tracer")
-    _anchor(tracer, vm.rig, bone)
+    _anchor(tracer, anchor, bone)
     stretch = tracer.constraints.new('STRETCH_TO')
     stretch.target, stretch.volume, stretch.rest_length = point, 'NO_VOLUME', 1.
     for axis in (0, 2):
@@ -297,13 +389,13 @@ def _place(target, point, normal):
     target.rotation_euler = normal.to_track_quat('Z', 'Y').to_euler()
 
 
-def _center(context, target, start):
+def _center(context, vm, target, start):
     scene = context.scene
     old = scene.frame_current, scene.frame_subframe
     try:
         if old != (start, 0.):
             scene.frame_set(start)
-        cam = slots.active(scene).bound.evaluated_get(context.evaluated_depsgraph_get())
+        cam = vm.bound.evaluated_get(context.evaluated_depsgraph_get())
         origin = cam.matrix_world.translation.copy()
         middle = sum(cam.data.view_frame(scene=scene), Vector()) * .25
         direction = (cam.matrix_world.to_quaternion() @ middle).normalized()
@@ -335,19 +427,35 @@ def clear(vm):
 
 
 def available(vm):
-    return bool(vm.rig and vm.bound and 'muzzle' in vm.rig.pose.bones)
+    rig = vm.rig
+    return bool(rig and rig.type == 'ARMATURE' and vm.bound and vm.collection and (
+        'muzzle' in rig.pose.bones or
+        (rig.get('cs2_game_item') and any(name in rig.pose.bones for name in ('weapon_offset', 'weapon_r'))
+         and any(is_shoot(key) for key in clips._sources(rig)))))
 
 
 def is_shoot(key):
     return key.removeprefix('csgo_').startswith(('shoot', 'ironsight_shoot'))
 
 
-def add(context, strip=None):
+def _link_clock(vm, point, strip):
     from .cs2_viewmodel import _drive as bind
+    path = strip.path_from_id()
+    bind(point.cs2_shot.clock, '["age"]', -1, 'frame-start-shift if not (muted or off) else -10000000',
+         [('start', vm.rig, path + '.frame_start'), ('shift', point, 'cs2_shot.offset'),
+          ('muted', vm.rig, path + '.mute'), ('off', vm.rig, path.split('.strips[')[0] + '.mute')])
+
+
+def add(context, strip=None, *, vm=None):
     scene = context.scene
-    vm = slots.active(scene)
+    if vm is None:
+        vm = (next((item for item in slots.instances(scene) if item.rig == strip.id_data), None)
+              if strip else slots.active(scene))
+    if vm is None or vm.id_data != scene or (strip and strip.id_data != vm.rig):
+        raise ValueError("Shoot clip does not belong to this Viewmodel")
     if not available(vm):
         raise ValueError("This rig has no flash anchor")
+    bone, offset = _muzzle(vm, strip)
     start = round(strip.frame_start) if strip else scene.frame_current
     previous = selected(vm)
     source = previous.target.cs2_shot if previous and previous.target else None
@@ -363,25 +471,19 @@ def add(context, strip=None):
         cfg = point.cs2_shot
         cfg.start = start
         if source:
-            for name in ('style', 'size', 'flash_size', 'width', 'life', 'delay', 'flash', 'tracer'):
+            for name in _LOOK:
                 setattr(cfg, name, getattr(source, name))
-        _center(context, point, start)
+        _center(context, vm, point, start)
         # A separate clock avoids a dependency on the guide's own parameters.
         clock = cfg.clock = _object(vm, shot, "Clock")
         clock.empty_display_size = .001
         clock['age'] = 0.
-        bone = 'muzzle'
         if strip:
             shot.strip = strip.name
-            path = strip.path_from_id()
-            bind(clock, '["age"]', -1, 'frame-start-shift if not (muted or off) else -10000000',
-                 [('start', vm.rig, path + '.frame_start'), ('shift', point, 'cs2_shot.offset'),
-                  ('muted', vm.rig, path + '.mute'), ('off', vm.rig, path.split('.strips[')[0] + '.mute')])
-            if 'shoot_left' in clips._key(strip.action) and 'muzzle2' in vm.rig.pose.bones:
-                bone = 'muzzle2'
+            _link_clock(vm, point, strip)
         else:
             _drive(clock, '["age"]', -1, 'frame-start', point, {'start':'start'})
-        _build(vm, shot, (start * 97 + len(vm.shots)) & 0xffffffff, bone)
+        _build(vm, shot, (start * 97 + len(vm.shots)) & 0xffffffff, bone, offset)
         vm.shot_index = len(vm.shots) - 1
         scene.frame_end = max(scene.frame_end, start + cfg.delay + cfg.life)
         context.view_layer.update()
@@ -408,12 +510,14 @@ def _sync(context):
     for i in reversed(range(len(vm.shots))):
         shot = vm.shots[i]
         if shot.strip:
-            if shot.target and shot.strip in wanted:
-                del wanted[shot.strip]
+            if shot.target and shot.target.cs2_shot.clock and shot.strip in wanted:
+                # Dragging a strip to a different layer in Blender's NLA editor
+                # changes its RNA path. Preserve the cue and its edited light.
+                _link_clock(vm, shot.target, wanted.pop(shot.strip))
             else:
                 _remove(vm, i)
     for strip in wanted.values():
-        add(context, strip)
+        add(context, strip, vm=vm)
 
 
 class CS2VM_OT_fx(bpy.types.Operator):
@@ -455,7 +559,7 @@ class CS2VM_OT_fx(bpy.types.Operator):
             elif cmd == 'CURSOR':
                 shot.target.location = scene.cursor.location
             elif cmd == 'CENTER':
-                _center(context, shot.target, _shot_frame(shot, vm))
+                _center(context, vm, shot.target, _shot_frame(shot, vm))
             elif cmd == 'SELECT':
                 if context.mode != 'OBJECT':
                     raise ValueError("Switch to Object Mode to select the guide")
@@ -550,6 +654,18 @@ def draw(layout, context):
     row = layout.row(align=True)
     row.prop(cfg, 'flash', toggle=True)
     row.prop(cfg, 'tracer', toggle=True)
+    if shot.light:
+        row = layout.row()
+        row.enabled = cfg.flash
+        row.prop(cfg, 'light_enabled')
+        if cfg.flash and cfg.light_enabled:
+            header, light = layout.panel("cs2_vm_fx_light", default_closed=True)
+            header.label(text="Light Settings")
+            if light:
+                light.use_property_split = True
+                light.prop(cfg, 'light_power')
+                light.prop(cfg, 'light_color')
+                light.prop(cfg, 'light_radius')
     layout.prop(cfg, 'style')
     row = layout.row(align=True)
     row.operator("cs2_vm.pick_impact", icon='EYEDROPPER')
@@ -573,6 +689,30 @@ def draw(layout, context):
 _classes = (CS2VMShotSettings, CS2VMShotPart, CS2VMShot, CS2VM_OT_fx, CS2VM_OT_pick_impact, CS2VM_UL_shots)
 
 
+@persistent
+def _upgrade_lights(_file=None):
+    if not hasattr(bpy.types.Scene, 'cs2_vm'):
+        return
+    for scene in bpy.data.scenes:
+        if not scene.is_editable:
+            continue
+        for vm in slots.instances(scene):
+            for shot in vm.shots:
+                if shot.light or not shot.target or not shot.target.is_editable or not shot.target.cs2_shot.clock:
+                    continue
+                light = next((part.obj for part in shot.parts if part.obj and part.obj.type == 'LIGHT'
+                              and part.obj.is_editable and part.obj.data.is_editable
+                              and part.obj.data.type == 'POINT'), None)
+                if not light:
+                    continue
+                cfg = shot.target.cs2_shot
+                # Retain the former fixed light's look in existing projects.
+                cfg.light_power = 4. * cfg.flash_size ** 2
+                cfg.light_color = light.data.color
+                cfg.light_radius = light.data.shadow_soft_size * scene.unit_settings.scale_length
+                _light_drivers(vm, shot, light)
+
+
 def register(vm_type):
     for cls in _classes:
         bpy.utils.register_class(cls)
@@ -583,9 +723,16 @@ def register(vm_type):
         fx_collection=PointerProperty(type=bpy.types.Collection),
         shots=CollectionProperty(type=CS2VMShot),
         shot_index=IntProperty(min=0, options=set()))
+    bpy.app.handlers.load_post.append(_upgrade_lights)
+    bpy.app.timers.register(_upgrade_lights)
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_upgrade_lights):
+        bpy.app.timers.unregister(_upgrade_lights)
+    bpy.app.handlers.load_post.remove(_upgrade_lights)
+    _attachments.cache_clear()
+    _model_archive.cache_clear()
     del bpy.types.Object.cs2_shot
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

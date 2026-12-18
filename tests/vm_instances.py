@@ -45,6 +45,17 @@ def run(addon, context, folder):
     assert ops.import_model() == {'FINISHED'}
     assert first.bound == second.bound == scene.camera
     assert {p.object for p in first.parts}.isdisjoint(p.object for p in second.parts)
+    # A click must not re-select the weapon over the user's selected hand.
+    hand = view._hands(first)
+    hand.select_set(True)
+    context.view_layer.objects.active = hand
+    slots._follow_selection()
+    assert slots.active(scene) == first and context.active_object == hand
+    context.view_layer.objects.active = scene.camera
+    scene.camera.select_set(True)
+    slots._follow_selection()
+    assert slots.active(scene) == first
+    scene.cs2_vm_slot = 'VM_1'
     rig = second.rig
     assert bpy.ops.cs2_skin.remove(weapon=rig.name) == {'FINISHED'}
     second.clip = 'draw'
@@ -80,6 +91,26 @@ def run(addon, context, folder):
     third.sway = 1.5
     third.keyframe_insert(data_path='sway', frame=10)
     assert first.rig.cs2_skin_seed == 421 and first.root['Offset X'] == 1.0
+    first.enabled = True
+    first.unlocked = True
+    first.root['Offset X'] = -27.
+    first.root['FOV'] = 140.
+    first.root.update_tag()
+    first.breathing = -100.
+    first.bob_speed = -2.
+    scene.frame_set(scene.render.fps)
+    assert abs(first.offset.location.x + 27 * .0254) < 1e-4
+    assert first.motion.location.y < -.29 and first.bob_speed == -2.
+    assert not second.unlocked and not third.unlocked
+    # A partial paste must not relock or clamp the excluded group.
+    scene.cs2_vm_slot = 'VM_0'
+    assert ops.paste_settings(placement=False, hands=False, sleeves=False, skin=False) == {'FINISHED'}
+    assert first.unlocked and first.root['FOV'] == 140.
+    first.breathing, first.bob_speed = -100., -2.
+    assert ops.copy_settings() == {'FINISHED'}
+    scene.cs2_vm_slot = 'VM_2'
+    assert ops.paste_settings(hands=False, sleeves=False, skin=False) == {'FINISHED'}
+    assert third.unlocked and third.breathing == -100. and third.root['Offset X'] == -27.
     scene.cs2_vm_slot = 'VM_1'
     path = str(folder / 'instances.blend')
     bpy.ops.wm.save_as_mainfile(filepath=path, relative_remap=False)
@@ -89,6 +120,10 @@ def run(addon, context, folder):
     assert tuple(second.offset.delta_rotation_euler) == angles
     assert not any(first.offset.delta_rotation_euler)
     assert slots.active(scene) == second and all(vm.bound == scene.camera for vm in (first, second, third))
+    assert first.unlocked and first.breathing == -100. and first.root['FOV'] == 140.
+    first.unlocked = False
+    assert first.root['Offset X'] == -12. and first.root['FOV'] == 110. and first.breathing == 0.
+    assert abs(first.bob_speed - .1) < 1e-6
     assert [len(view.clips.timeline_strips(vm)) for vm in (first, second, third)] == [1, 1, 0]
     assert second.rig.cs2_skin_seed == 513 and view._hands(second).cs2_vm_glove_skin == finish
     assert ops.control(command='REMOVE') == {'FINISHED'}

@@ -124,8 +124,12 @@ fn history(frames: &[[f64; 7]], dt: f64) -> Option<Motion> {
     Some(m)
 }
 
-fn pose(m: Motion, time: f64, params: [f64; 6]) -> [f64; 6] {
-    let [amount, rate, sway, inertia, breathing, landing] = params.map(|x| x.clamp(0.0, 8.0));
+fn pose(m: Motion, time: f64, params: [f64; 6], unlimited: bool) -> [f64; 6] {
+    let [amount, rate, sway, inertia, breathing, landing] = if unlimited {
+        params
+    } else {
+        params.map(|x| x.clamp(0.0, 8.0))
+    };
 
     // Both gaits have fixed clocks. Crossfade their waveforms instead of
     // multiplying elapsed scene time by the instantaneous travel speed.
@@ -154,6 +158,9 @@ fn pose(m: Motion, time: f64, params: [f64; 6]) -> [f64; 6] {
     let rx = 0.007 * push - 0.012 * pitch - 0.004 * dz - 0.007 * hit + 0.004 * inhale;
     let ry = 0.006 * side - 0.014 * yaw + 0.003 * dx - 0.002 * drift;
     let rz = -0.010 * side - 0.031 * lean - 0.011 * roll + 0.004 * yaw + 0.002 * drift;
+    if unlimited {
+        return [x, y, z, rx, ry, rz];
+    }
     [
         soft(x, 0.045),
         soft(y, 0.045),
@@ -179,6 +186,24 @@ pub unsafe extern "C" fn vm_motion(
     params: *const f64,
     out: *mut f64,
 ) -> i32 {
+    unsafe { vm_motion_mode(samples, count, dt, time, params, out, 0) }
+}
+
+/// Same buffers as vm_motion. Nonzero mode allows signed gains and removes
+/// output saturation, retaining camera cut detection and input smoothing.
+///
+/// # Safety
+/// The caller must meet the buffer requirements of `vm_motion`.
+#[no_mangle]
+pub unsafe extern "C" fn vm_motion_mode(
+    samples: *const f64,
+    count: usize,
+    dt: f64,
+    time: f64,
+    params: *const f64,
+    out: *mut f64,
+    unlimited: i32,
+) -> i32 {
     if samples.is_null()
         || params.is_null()
         || out.is_null()
@@ -200,7 +225,7 @@ pub unsafe extern "C" fn vm_motion(
     let Some(m) = history(frames, dt) else {
         return 0;
     };
-    let result = pose(m, time, p);
+    let result = pose(m, time, p, unlimited != 0);
     if !result.iter().all(|x| x.is_finite()) {
         return 0;
     }
@@ -342,6 +367,22 @@ mod tests {
         let out = sample(60., 1., [1e30; 6], |t| camera(6. * t, 4. * t, t, 8. * t));
         assert!(out[..3].iter().all(|x| x.abs() <= 0.045));
         assert!(out[3..].iter().all(|x| x.abs() <= 0.10));
+    }
+
+    #[test]
+    fn unlocked_motion_is_signed_and_not_saturated() {
+        let frame = camera(0., 0., 0., 0.);
+        let mut out = [0.; 6];
+        for gain in [-100., 100.] {
+            let mut p = QUIET;
+            p[4] = gain;
+            let ok = unsafe {
+                vm_motion_mode(frame.as_ptr(), 1, 0.04, 1., p.as_ptr(), out.as_mut_ptr(), 1)
+            };
+            assert_eq!(ok, 1);
+            assert!((out[1] / gain - 0.003 * (TAU * 0.245).sin()).abs() < 1e-10);
+            assert!(out[1].abs() > 0.29);
+        }
     }
 
     #[test]

@@ -20,9 +20,9 @@ def solver():
     global _native
     if _native is None:
         lib = cs2_native.library('vm_motion.dll')
-        fn = lib.vm_motion
+        fn = lib.vm_motion_mode
         ptr = ct.POINTER(ct.c_double)
-        fn.argtypes = [ptr, ct.c_size_t, ct.c_double, ct.c_double, ptr, ptr]
+        fn.argtypes = [ptr, ct.c_size_t, ct.c_double, ct.c_double, ptr, ptr, ct.c_int]
         fn.restype = ct.c_int
         _native = fn
     return _native
@@ -94,7 +94,7 @@ def _solve(vm, frames, fps, frame, units):
     six = ct.c_double * 6
     params = six(*(getattr(vm, name) for name in PARAMS))
     out = six()
-    if not solver()(buf, len(frames), 1.0 / fps, frame / fps, params, out):
+    if not solver()(buf, len(frames), 1.0 / fps, frame / fps, params, out, vm.unlocked):
         raise ValueError("Invalid camera transform or frame rate")
     return tuple(x / units for x in out[:3]) + tuple(out[3:])
 

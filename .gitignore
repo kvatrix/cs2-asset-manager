@@ -11,6 +11,9 @@ addon_prefs.json
 dist/
 target/
 *.zip
+*.vnmclip_c
+*.vsnd_c
+animation_packs/
 CS2_ASSET_MANAGER_FULL_V3/tools/*.exe
 CS2_ASSET_MANAGER_FULL_V3/tools/*.dll
 Thumbs.db

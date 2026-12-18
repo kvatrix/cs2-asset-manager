@@ -3,6 +3,7 @@ import bpy
 
 
 _labels = {}
+_selection_owner = object()
 
 
 def _numbered(scene):
@@ -56,10 +57,45 @@ def _select(scene, context):
         from .cs2_viewmodel import _select_model
         _select_model(context, vm.rig)
     if context and context.window_manager:
-        for win in context.window_manager.windows:
-            if win.scene == scene:
-                for area in win.screen.areas:
+        _redraw(context, scene)
+
+
+def _redraw(context, scene):
+    from . import cs2_vm_clips
+    cs2_vm_clips.follow_instance(context, active(scene))
+    for win in context.window_manager.windows:
+        if win.scene == scene:
+            for area in win.screen.areas:
+                if area.type == 'VIEW_3D':
                     area.tag_redraw()
+
+
+def _follow_selection():
+    """Follow actual changes of the active part, never frame or pose updates.
+    Bypass the enum's update callback: it would select the weapon even when
+    the artist clicked a glove or a controller, and lose multi-selection.
+    """
+    context = bpy.context
+    scene = context.scene
+    if not scene or not scene.cs2_vm_more or not scene.is_editable:
+        return
+    obj = context.view_layer.objects.active
+    if not obj or not obj.select_get():
+        return
+    for index, vm in _numbered(scene):
+        if vm.root and (any(part.object == obj for part in vm.parts)
+                        or any(shot.target == obj for shot in vm.shots)):
+            if _index(scene) != index:
+                _set_index(scene, index)
+                _redraw(context, scene)
+            break
+
+
+@bpy.app.handlers.persistent
+def _subscribe(*_args):
+    bpy.msgbus.clear_by_owner(_selection_owner)
+    bpy.msgbus.subscribe_rna(key=(bpy.types.LayerObjects, 'active'), owner=_selection_owner,
+                             args=(), notify=_follow_selection, options={'PERSISTENT'})
 
 
 class CS2VM_OT_new_slot(bpy.types.Operator):
@@ -130,9 +166,13 @@ def register(vm_type):
     bpy.types.Scene.cs2_vm_slot = bpy.props.EnumProperty(
         name="Viewmodel", items=_choices, get=_index, set=_set_index, update=_select, options=set(),
         description="Choose the Viewmodel to edit; all instances stay in the scene")
+    _subscribe()
+    bpy.app.handlers.load_post.append(_subscribe)
 
 
 def unregister():
+    bpy.msgbus.clear_by_owner(_selection_owner)
+    bpy.app.handlers.load_post.remove(_subscribe)
     del bpy.types.Scene.cs2_vm_slot
     del bpy.types.Scene.cs2_vm_more
     bpy.utils.unregister_class(CS2VM_OT_new_slot)

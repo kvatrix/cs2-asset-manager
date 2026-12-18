@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 2, 0),
+    "version": (3, 3, 0),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -309,8 +309,10 @@ class PreviewsExamplePanel(bpy.types.Panel):
         wm = context.window_manager
         layout.scale_y = 1.2
 
-        cs2_update.draw(layout)
-        game_assets.draw(layout)
+        layout.operator("preferences.addon_show", text="Setup", icon='PREFERENCES').module = ADDON_NAME
+        game_assets.draw_status(layout)
+        if cs2_update._job:
+            cs2_update.draw(layout)
         layout.label(text="Select Your Agent", icon='COMMUNITY')
         asset_selection_box = layout.box()
 
@@ -3656,33 +3658,44 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
         name="Modern Warfare 2 Animations (mw2_xanims)", subtype='DIR_PATH',
         description="Folder 'mw2_xanims' with the .cast animations taken from MW2 (empty: no MW2 section)")
     maza_path: bpy.props.StringProperty(
-        name="CS:GO Animations (p_mazafakastrike ZIP)", subtype='FILE_PATH',
-        description="Local animation pack; leave blank to use the ZIP in the Blender configuration folder")
+        name="CS:GO Animations (ZIP)", subtype='FILE_PATH',
+        description="Additional local CS:GO animation pack")
+    csgo_packs_path: bpy.props.StringProperty(
+        name="CS:GO Packs Folder", subtype='DIR_PATH',
+        description="Folder containing compatible ZIP archives, in addition to packs in the Blender configuration folder")
     
     def draw(self, context):
         layout = self.layout
-        cs2_update.draw(layout)
-        layout.row(align=True).prop(self, "asset_source", expand=True)
-        layout.prop(self, "cs2_game_path")
+        cs2_update.draw(layout, save_setup=True)
+        source = layout.row(align=True)
+        source.enabled = not game_assets._waiting
+        source.prop(self, "asset_source", expand=True)
+        folders = layout.column()
+        folders.use_property_split = True
+        folders.use_property_decorate = False
+        folders.prop(self, "cs2_game_path", text="CS2 Game Folder")
         if self.asset_source != 'LOCAL':
             game = game_assets.archive()
-            layout.label(text=game or "Select the CS2 game/csgo folder", icon='CHECKMARK' if game else 'ERROR')
-            layout.prop(self, "game_cache")
+            if not game:
+                folders.label(text="Select the CS2 game/csgo folder", icon='ERROR')
+            elif not self.cs2_game_path:
+                folders.label(text=game, icon='CHECKMARK')
+            folders.prop(self, "game_cache")
+        folders.prop(self, "csgo_packs_path")
+        folders.prop(self, "maza_path", text="CS:GO ZIP")
         if self.asset_source != 'GAME':
-            row = layout.row(align=True)
+            folders.separator()
+            row = folders.row(align=True)
             row.prop(self, "assets_root")
             row.operator("myaddon.detect_paths", text="", icon='FILE_REFRESH')
             if _path_report:
-                layout.label(text=_path_report)
-            for prop in PATH_KEYS[:4]:
-                layout.prop(self, prop)
-        layout.prop(self, "pose_library_path")
-        layout.prop(self, "cod_anims_path")
-        layout.prop(self, "mw2_anims_path")
-        layout.prop(self, "maza_path")
-        
-        # Draw other properties similarly
-        layout.operator("myaddon.save_prefs", text="Save Preferences")
+                folders.label(text=_path_report)
+            for prop, label in zip(PATH_KEYS[:4], ("Gloves", "Weapons", "Knives", "Agents")):
+                folders.prop(self, prop, text=label)
+        folders.separator()
+        folders.prop(self, "pose_library_path", text="Pose Library")
+        folders.prop(self, "cod_anims_path", text="Black Ops 2")
+        folders.prop(self, "mw2_anims_path", text="Modern Warfare 2")
 
 # ------------------------------------------------------------------------------------------------
 # Asset folders found by themselves (records 19.10: the add-on and the assets go to a friend as one
@@ -3846,7 +3859,8 @@ def save_preferences():
             "cs2_game_path": prefs.cs2_game_path,
             "cod_anims_path": prefs.cod_anims_path,
             "mw2_anims_path": prefs.mw2_anims_path,
-            "maza_path": prefs.maza_path
+            "maza_path": prefs.maza_path,
+            "csgo_packs_path": prefs.csgo_packs_path
 
         }
         prefs_file_path = os.path.join(os.path.dirname(__file__), "addon_prefs.json")
@@ -3877,6 +3891,7 @@ def load_preferences():
             addon_prefs.cod_anims_path = prefs_dict.get("cod_anims_path", addon_prefs.cod_anims_path)
             addon_prefs.mw2_anims_path = prefs_dict.get("mw2_anims_path", addon_prefs.mw2_anims_path)
             addon_prefs.maza_path = prefs_dict.get("maza_path", addon_prefs.maza_path)
+            addon_prefs.csgo_packs_path = prefs_dict.get("csgo_packs_path", addon_prefs.csgo_packs_path)
     game_assets.inherit_library(get_addon_preferences())
 
 ################################################################################################################

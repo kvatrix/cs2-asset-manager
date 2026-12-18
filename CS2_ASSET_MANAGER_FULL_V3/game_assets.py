@@ -100,12 +100,18 @@ def cache_dir():
 
 @lru_cache(maxsize=4)
 def _find(hint):
-    path = gd.find_game_vpk(hint)
-    return path if path and Path(path).name.lower() == 'pak01_dir.vpk' else ''
+    return gd.find_game_vpk(hint)
+
+
+def data_archive():
+    # The clip picker and shader panel can ask several times per redraw.
+    # Share Steam discovery with model imports, including invalidation in Setup.
+    return _find(bpy.path.abspath(prefs().cs2_game_path))
 
 
 def archive():
-    return _find(bpy.path.abspath(prefs().cs2_game_path))
+    path = data_archive()
+    return path if path and Path(path).name.lower() == 'pak01_dir.vpk' else ''
 
 
 def sleeve_items():
@@ -406,17 +412,14 @@ def deferred(fn):
     return execute
 
 
-def draw(layout):
-    row = layout.row(align=True)
-    row.enabled = not _waiting
-    row.prop(prefs(), 'asset_source', expand=True)
+def draw_status(layout):
     if _waiting:
         layout.label(text='Preparing model…   Esc to cancel', icon='TIME')
     elif mode() == 'GAME' and not archive():
-        layout.prop(prefs(), 'cs2_game_path', text='CS2 folder')
+        layout.label(text='Setup: choose CS2 folder', icon='ERROR')
     elif mode() == 'LOCAL' and not all(getattr(prefs(), field) for field in (
             'agent_base_path', 'gloves_base_path', 'weapons_base_path', 'knife_base_path')):
-        layout.prop(prefs(), 'assets_root', text='Assets Folder')
+        layout.label(text='Setup: check local paths', icon='INFO')
 
 
 @bpy.app.handlers.persistent

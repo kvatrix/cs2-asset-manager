@@ -8,7 +8,7 @@ from mathutils import Matrix
 
 from . import cs2_anim, cs2_skins, cs2_vm_motion as motion, cs2_vm_clips as clips
 from . import cs2_vm_gloves as gloves, cs2_vm_fx as fx, cs2_vm_sleeves as sleeves, game_assets
-from . import cs2_vm_slots as slots
+from . import cs2_vm_slots as slots, cs2_vm_pose as pose
 
 
 def _addon():
@@ -162,13 +162,22 @@ PLACEMENT = (('FOV', 68., 35., 110.), ('Offset X', 2.5, -12., 12.),
              ('Offset Y', 0., -12., 24.), ('Offset Z', -1.5, -12., 12.))
 
 
-def _controls(scene, vm, collection, camera):
-    root = _empty(collection, "VM • Camera")
+def _placement_limits(root, unlocked):
     for name, default, low, high in PLACEMENT:
-        root[name] = default
-        root.id_properties_ui(name).update(min=low, max=high, default=default,
+        if name not in root:
+            root[name] = default
+        if unlocked:
+            # Perspective projection is undefined at 0 and 180 degrees.
+            low, high = (0.1, 179.9) if name == 'FOV' else (-3.4e38, 3.4e38)
+        root[name] = min(high, max(low, root[name]))
+        root.id_properties_ui(name).update(min=low, max=high, soft_min=low, soft_max=high, default=default,
                                           description="Reference angle in degrees" if name == 'FOV'
                                           else "Model units: X right, Y forward, Z up")
+
+
+def _controls(scene, vm, collection, camera):
+    root = _empty(collection, "VM • Camera")
+    _placement_limits(root, vm.unlocked)
     root['Left Hand'] = False
     projection = _empty(collection, "VM • FOV", root)
     bob = _empty(collection, "VM • Motion", projection)
@@ -368,6 +377,7 @@ def replace_gloves(context, vm, old, glove_id, skin):
         context.view_layer.objects.active = mesh
         mesh.select_set(True)
     _remove_objects([old, old_arm])
+    pose.refresh(vm)
 
 
 def _replace_sleeves(context, vm, path, key):
@@ -376,8 +386,9 @@ def _replace_sleeves(context, vm, path, key):
     hands = _hands(vm)
     if not hands or not hands.parent or not vm.rig or not vm.collection or not vm.offset:
         raise ValueError("Incomplete viewmodel")
+    keep = {vm.rig, hands.parent, pose.rig_for(vm)}
     arms = {p.object for p in vm.parts if p.object and p.object.type == 'ARMATURE'
-            and p.object not in {vm.rig, hands.parent}}
+            and p.object not in keep}
     old = {p.object for p in vm.parts if p.object and (p.object in arms or p.object.parent in arms)}
     before = set(bpy.data.objects)
     selected, active = list(context.selected_objects), context.active_object
@@ -408,6 +419,7 @@ def _replace_sleeves(context, vm, path, key):
         context.view_layer.objects.active = meshes[0] if path else hands
         context.view_layer.objects.active.select_set(True)
     _remove_objects(list(old))
+    pose.refresh(vm)
 
 
 class CS2VM_OT_sleeves(bpy.types.Operator):
@@ -461,13 +473,10 @@ def _build(context, vm, camera, paths):
     source = cs2_skins.skin_owner(active)
     fresh = not vm.root
     # Keep explicit references: duplicates in the same collection belong to the artist.
-    old = [part.object for part in vm.parts if part.object and part.object.type != 'EMPTY']
     # Changing hands or sleeves should not rebuild the animation and skin owner.
     reuse = vm.rig and Path(vm.rig.get(cs2_anim.MODEL_PATH_KEY, '')) == paths[0]
     prepare_game_rig = not reuse and game_assets.is_game_path(paths[0])
     keep = {vm.rig, *vm.rig.children_recursive} if reuse else set()
-    retained = [obj for obj in old if obj in keep]
-    old = [obj for obj in old if obj not in keep]
     collection = bpy.data.collections.new("CS2 Viewmodel") if fresh else vm.collection
     if fresh:
         scene.collection.children.link(collection)
@@ -530,6 +539,13 @@ def _build(context, vm, camera, paths):
             obj.select_set(True)
         context.view_layer.objects.active = active
         raise
+    # Commit only after the new model has loaded. Pose owns both controls and
+    # an armature; don't let those leak into a replacement model's parts.
+    if not reuse:
+        pose.clear(vm)
+    old = [part.object for part in vm.parts if part.object and part.object.type != 'EMPTY']
+    retained = [obj for obj in old if obj in keep]
+    old = [obj for obj in old if obj not in keep]
     controls = [part.object for part in vm.parts if part.object and part.object.type == 'EMPTY']
     vm.parts.clear()
     for obj in [*controls, *retained, *created]:
@@ -539,12 +555,28 @@ def _build(context, vm, camera, paths):
     if not reuse:
         fx.clear(vm)
         clips.reset(vm)
+    else:
+        pose.refresh(vm)
     _remove_objects(old)
+    clips.follow_instance(context, vm)
     scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
 
 
-def _factor(name, default=1.):
-    return FloatProperty(name=name, default=default, min=0., max=8., soft_max=2., update=motion.update_preview)
+def _factor(name, default=1., low=0., high=8.):
+    def limit(vm, value, previous, is_set):
+        return value if vm.unlocked else min(high, max(low, value))
+    return FloatProperty(name=name, default=default, set_transform=limit, update=motion.update_preview)
+
+
+def _limits_changed(vm, context):
+    if vm.root:
+        _placement_limits(vm.root, vm.unlocked)
+        vm.root.update_tag()
+    if not vm.unlocked:
+        for name in motion.PARAMS:
+            if vm.is_property_set(name):
+                setattr(vm, name, getattr(vm, name))
+    motion.update_preview(vm, context)
 
 
 class CS2VMPart(bpy.types.PropertyGroup):
@@ -563,9 +595,11 @@ class CS2Viewmodel(bpy.types.PropertyGroup):
     offset: PointerProperty(type=bpy.types.Object)
     motion: PointerProperty(type=bpy.types.Object)
     baked: PointerProperty(type=bpy.types.Action)
+    unlocked: BoolProperty(name="Unlock Limits", options=set(), update=_limits_changed,
+                           description="Allow extended offsets, FOV and signed motion. Lock again to clamp values to the standard range")
     enabled: BoolProperty(name="Enable Motion", default=True, update=motion.update_preview)
     bob_amount: _factor("Bob Amount")
-    bob_speed: FloatProperty(name="Bob Speed", min=0.1, max=4., default=1., update=motion.update_preview)
+    bob_speed: _factor("Bob Speed", low=.1, high=4.)
     sway: _factor("Sway")
     inertia: _factor("Inertia")
     breathing: _factor("Idle Breathing", 0.15)
@@ -646,8 +680,11 @@ class CS2VM_OT_control(bpy.types.Operator):
         vm = slots.active(scene)
         try:
             if self.command == 'REMOVE':
+                if context.mode != 'OBJECT':
+                    raise ValueError("Switch to Object Mode to remove a Viewmodel")
                 collection = vm.collection
                 fx.clear(vm)
+                pose.clear(vm)
                 _remove_objects([part.object for part in vm.parts if part.object])
                 vm.parts.clear()
                 if collection:
@@ -716,7 +753,7 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
             else:
                 _button(layout, 'SELECT', "Select Model for Skins", 'BRUSH_DATA')
             header, setup = layout.panel("cs2_vm_setup", default_closed=True)
-            header.label(text="Setup")
+            header.label(text="Model & Camera")
         else:
             setup = layout
         if setup:
@@ -756,6 +793,7 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
             locked = bool(vm.root.get('Keep Same Hand'))
             body.operator("cs2_vm.control", text="Keep Same Hand on Mirror", depress=locked,
                           icon='LOCKED' if locked else 'UNLOCKED').command = 'HAND_LOCK'
+        pose.draw(layout, context, vm)
         header, body = layout.panel("cs2_vm_clips")
         header.label(text="Animations")
         if body:
@@ -765,6 +803,8 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
             header.label(text="Shot FX")
             if body:
                 fx.draw(body, context)
+        layout.prop(vm, "unlocked", toggle=True, icon='UNLOCKED' if vm.unlocked else 'LOCKED',
+                    text="Limits Unlocked" if vm.unlocked else "Unlock Limits")
         header, body = layout.panel("cs2_vm_placement", default_closed=True)
         header.label(text="Placement")
         if body:
@@ -786,7 +826,7 @@ class VIEW3D_PT_cs2_viewmodel(bpy.types.Panel):
                 col = body.column()
                 col.enabled = vm.enabled
                 for name in motion.PARAMS:
-                    col.prop(vm, name, slider=True)
+                    col.prop(vm, name)
                 row = body.row(align=True)
                 row.enabled = bool(vm.bound)
                 _button(row, 'BAKE', "Bake Motion", 'ACTION')
@@ -832,12 +872,14 @@ def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
     bpy.types.Scene.cs2_vm = PointerProperty(type=CS2Viewmodel)
+    pose.register()
     motion.register()
 
 
 def unregister():
     game_assets.SLEEVES = _original_sleeves
     motion.unregister()
+    pose.unregister()
     del bpy.types.Scene.cs2_vm
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

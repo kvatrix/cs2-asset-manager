@@ -1,13 +1,15 @@
 # Blender sidebar
 
-V3: a native segmented Auto / Game / Local row above the gallery selects the
-model source. Use Blender's native press, focus and disabled states. During
+V3: a single Setup button above the gallery opens Blender's preferences
+directly on the expanded add-on. Keep the segmented Auto / Game / Local
+selector, Update and library paths in this window. Use native press, focus
+and disabled states. During
 conversion reserve a single status line with the time icon and Esc cancellation;
 show the active model in the workspace status bar. The preferences use the same
 source row, a game folder and a cache location. Only show local model paths
 when the selected source uses them. All directory fields use native file browsing.
 Above the source selector, align the installed version and Update on a native
-row shared by the sidebar and preferences. Update becomes Cancel while checking,
+row. Repeat this row in the sidebar only during an update. Update becomes Cancel while checking,
 downloading and validating. Show one status line, wrapping errors below the row.
 When offline, expose Blender's Allow Online Access control next to this action.
 
@@ -17,7 +19,8 @@ Show one build action before setup; afterwards group fitted controls and origina
 expressions separately. Use keyframeable RNA fields and Blender's standard Undo.
 Viewport handles use named, non-deforming stick bones in the theme's fourth bone palette.
 
-Viewmodel is a collapsed peer in CS2 Asset Manager. The instance dropdown and
+Viewmodel is a collapsed peer in CS2 Asset Manager. Selecting an imported
+part targets its instance without changing the selection. The instance dropdown and
 Add share the first row. Copy Settings and Paste Settings share the next row;
 Paste opens a native group checklist and is disabled before Copy. Keep camera
 and timeline specific to the destination. Camera and local asset choices
@@ -27,7 +30,14 @@ same thumbnails in a single grid. After import show the linked camera, Placement
 disclosures, then Bake Motion or Return to Live. Use native property rows, Undo and
 keyframes; the equipment picker also offers direct import before setup. Motion
 belongs to the camera-relative rig only, with a single switch for a still pose.
-Viewmodel Animations lists the actual NLA strips in frame order. Show the next
+Model & Camera is distinct from the add-on Setup window. Position Hand Pose
+between Hands and Animations. Expose one rig creation action, then native
+selection, removal, Weapon Offset and matching per-hand attachment sections.
+Viewmodel Animations uses one searchable clip picker. Separate the source
+range and duration from placement and playback length. Provide a direct
+link to the NLA Editor and list the actual strips in frame order. The dedicated
+NLA window follows the active instance, showing its Timeline and Overlay tracks
+without empty action rows or the muted source library. Show the next
 start frame on the append button, and keep selection, timing and reorder controls
 together. Hands has independent left/right visibility and a separate glove finish
 picker. Mirroring belongs to Placement; visibility follows screen sides unless
@@ -35,15 +45,22 @@ Keep Same Hand on Mirror is enabled below the left/right controls.
 Ordinary imports use the New / Legacy row for initial visibility. The skin
 browser preserves the query across All, New, Legacy and rarity tabs. Prefix
 mixed results with their model generation.
+Label the seed for the channel it affects: Pattern Seed for a variable
+pattern, Wear Seed when only the wear and grunge maps vary.
 Stickers is a per-model disclosure below the skin controls in both panels.
 Reuse the square picker for the CS2 catalog and Blender's image selector for
 custom art. Follow the layer list with Place on Surface and Remove, then native
 placement and finish rows. The crosshair and status bar indicate placement;
-Esc cancels. Keep the older UV slots in a separate collapsed disclosure.
+Esc cancels. Use an isolated, orthographic Material Preview window for
+close-up placement with Frame Model and Frame Sticker together. Reuse
+the same layer controls and independent sticker clipboard in both views.
+Keep the older UV slots in a separate collapsed disclosure.
 Use Blender disclosure
 rows, native lists and keyframe indicators; no custom viewport overlay.
 In Placement, follow Offset Z with three native Rotation X/Y/Z angle rows
 before Mirror. Use the same axis lines as Offset (right, depth, up).
+One per-instance Unlock Limits toggle above Placement covers both Placement
+and Motion. Use draggable numeric fields for signed values.
 Gloves use the existing skins window before and after import, with family filters,
 search, active selection outline and square Cycles thumbnails. Use the existing
 browser colors and 8-unit gutters. Size glove tiles to fill the window at roughly
@@ -54,7 +71,8 @@ forearms. Place the picker under Gloves before import and in Hands afterwards.
 Shot FX follows Animations. Use the same native timeline list, jump and remove
 actions. Keep impact placement and style together, with optional timing and
 size controls below. Use the native crosshair and status bar during placement;
-Esc cancels without changing the existing point.
+Esc cancels without changing the existing point. Couple Muzzle Light to
+the selected flash and place power, color and radius in Light Settings.
 
 Animation Browser uses the existing dark browser palette, Blender UI scale
 and 8-unit gutters. Keep the 34-unit header rows, 13-unit section titles,

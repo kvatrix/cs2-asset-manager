@@ -112,9 +112,11 @@ def _activate(root, staged):
 
 
 def _busy():
-    from . import cs2_browser as browser, game_assets
+    from . import cs2_browser as browser, cs2_sticker_editor as editor, game_assets
     if browser._browser.handler is not None:
         return "Close the asset browser"
+    if any(w.as_pointer() in editor._editors for w in bpy.context.window_manager.windows):
+        return "Close the Sticker Editor"
     processes = [browser._job['proc'], browser._index_job['proc'], *game_assets._jobs.values()]
     if game_assets._waiting or any(p and p.poll() is None for p in processes):
         return "Waiting for asset jobs"
@@ -283,7 +285,7 @@ class CS2_OT_update(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw(layout):
+def draw(layout, *, save_setup=False):
     row = layout.row(align=True)
     row.label(text="V" + _version())
     if _job:
@@ -292,12 +294,14 @@ def draw(layout):
         button = row.row(align=True)
         button.enabled = bpy.app.online_access
         button.operator("cs2_manager.update", icon='FILE_REFRESH')
-        if not bpy.app.online_access:
-            if bpy.app.online_access_override:
-                layout.label(text="Blender is in offline mode", icon='INFO')
-            else:
-                layout.prop(bpy.context.preferences.system, 'use_online_access', text="Allow Online Access")
-            return
+    if save_setup:
+        row.operator("myaddon.save_prefs", text="Save Preferences", icon='FILE_TICK')
+    if not _job and not bpy.app.online_access:
+        if bpy.app.online_access_override:
+            layout.label(text="Blender is in offline mode", icon='INFO')
+        else:
+            layout.prop(bpy.context.preferences.system, 'use_online_access', text="Allow Online Access")
+        return
     if _message:
         if _error:
             import textwrap

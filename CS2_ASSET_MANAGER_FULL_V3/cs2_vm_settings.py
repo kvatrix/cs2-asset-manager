@@ -22,6 +22,7 @@ class CS2VM_OT_copy_settings(bpy.types.Operator):
         vm = slots.active(context.scene)
         hands = view._hands(vm)
         data = dict(
+            unlocked=vm.unlocked,
             placement={k: vm.root[k] for k, *_ in view.PLACEMENT},
             rotation=tuple(vm.offset.delta_rotation_euler),
             motion={k: getattr(vm, k) for k in ('enabled', *view.motion.PARAMS)},
@@ -125,11 +126,18 @@ class CS2VM_OT_paste_settings(bpy.types.Operator):
             except (OSError, ValueError, RuntimeError) as exc:
                 skipped.append(f"Sleeves: {exc}")
                 change = False
+        # A partial paste may need to unlock the target, but must never
+        # clamp the group the artist excluded.
+        paste_motion = self.motion and not vm.baked
+        if self.placement and paste_motion:
+            vm.unlocked = data['unlocked']
+        elif data['unlocked'] and (self.placement or paste_motion):
+            vm.unlocked = True
         if self.placement:
             vm.offset.delta_rotation_euler = data['rotation']
             for name, value in data['placement'].items():
                 vm.root[name] = value
-        if self.motion and not vm.baked:
+        if paste_motion:
             for name, value in data['motion'].items():
                 setattr(vm, name, value)
         if self.hands:

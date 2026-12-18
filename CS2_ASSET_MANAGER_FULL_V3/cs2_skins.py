@@ -21,6 +21,7 @@ import struct
 
 import bpy
 import numpy as np
+from bpy.app.handlers import persistent
 
 from . import cs2_anim as anim
 from . import cs2_gamedata as gd
@@ -373,9 +374,10 @@ def paint_kit(kit):
                         for var in c.get("m_vecLooseVariables", []):
                             if var.get("m_bHasFloatBounds") and var.get("m_strName") != "g_flWearAmount":
                                 bounds[var["m_strName"]] = (var.get("m_flValueFloatX_Min", 0), var.get("m_flValueFloatX_Max", 0),
-                                                            var.get("m_flValueFloatY_Min", 0), var.get("m_flValueFloatY_Max", 0))
-                    elif c.get("m_nCompositeMaterialInputContainerSourceType") == "CONTAINER_SOURCE_TYPE_LOOSE_VARIABLES":
-                        loose += c.get("m_vecLooseVariables", [])
+                                                             var.get("m_flValueFloatY_Min", 0), var.get("m_flValueFloatY_Max", 0))
+                    if c.get("m_nCompositeMaterialInputContainerSourceType") == "CONTAINER_SOURCE_TYPE_LOOSE_VARIABLES":
+                        loose += [var for var in c.get("m_vecLooseVariables", [])
+                                  if var.get("m_strName") != "g_flWearAmount"]
     if vmat is None:
         vmat = "materials/models/weapons/customization/paints/vmats/%s.vmat" % kit
     params = _material_params(vmat)
@@ -469,8 +471,8 @@ class RandomStream:
 WEAR_ROLLS = {"g_flWearTexCoordScale": (1.6, 1.8), "g_vWearTexCoordOffset": (0.0, 1.0, 0.0, 1.0),
               "g_flWearTexCoordRotation": (0.0, 360.0), "g_flGrungeTexCoordScale": (1.6, 1.8),
               "g_vGrungeTexCoordOffset": (0.0, 1.0, 0.0, 1.0), "g_flGrungeTexCoordRotation": (0.0, 360.0)}
-ROLL_ORDER = ("g_vPatternTexCoordOffset", "g_flPatternTexCoordRotation", "g_flWearTexCoordScale", "g_vWearTexCoordOffset",
-              "g_flWearTexCoordRotation", "g_flGrungeTexCoordScale", "g_vGrungeTexCoordOffset", "g_flGrungeTexCoordRotation")
+PATTERN_ROLLS = ("g_vPatternTexCoordOffset", "g_flPatternTexCoordRotation")
+ROLL_ORDER = (*PATTERN_ROLLS, *WEAR_ROLLS)
 
 
 def seed_values(paint, seed):
@@ -490,6 +492,12 @@ def seed_values(paint, seed):
     return out
 
 
+def _pattern_varies(paint):
+    offset = paint["bounds"].get(PATTERN_ROLLS[0], (0, 0, 0, 0))
+    angle = paint["bounds"].get(PATTERN_ROLLS[1], (0, 0, 0, 0))
+    return offset[0] != offset[1] or offset[2] != offset[3] or angle[0] != angle[1]
+
+
 # ----------------------------------------------------------------------------------------------
 # The material
 # ----------------------------------------------------------------------------------------------
@@ -501,6 +509,12 @@ SKIN_KEY = "cs2_skin"
 ORIGINAL_KEY = "cs2_skin_original"
 BASE_KEY = "cs2_skin_base"          # skin material -> the weapon material it was made from (keeps it saved)
 MODEL_KEY = "cs2_skin_model"        # skinned mesh -> model path, so it stays a weapon without its root
+SEED_INPUTS_KEY = "cs2_skin_seed_inputs"
+DEFAULT_WEAR_TEXTURE = "materials/models/weapons/customization/shared/paint_wear_psd_a2abffd8.vtex"
+DEFAULT_GRUNGE_TEXTURE = "materials/models/weapons/customization/shared/gun_grunge_psd_f3419fed.vtex"
+WEAR_BLACK_LEVEL = 0.32             # the shared wear texture starts at ~0.32, not at black
+WEAR_THRESHOLD_SCALE = 0.52
+WEAR_THRESHOLD_POWER = 0.60        # retain visible changes on finishes with a very low maximum float
 
 
 def skin_meshes(weapon):
@@ -576,6 +590,14 @@ def _restore_generation(owner, legacy):
                     coll.objects.unlink(part)
             part.select_set(False)
             part.hide_viewport = part.hide_render = True
+        if owner.type == 'ARMATURE' and hasattr(context.scene, 'cs2_vm'):
+            from . import cs2_vm_slots
+            vm = next((vm for vm in cs2_vm_slots.instances(context.scene) if vm.rig == owner), None)
+            if vm:
+                # Restored bodies are owned parts too: selecting, replacing
+                # and deleting the Viewmodel must include them.
+                for part in parts:
+                    vm.parts.add().object = part
         keep.update(parts)
     finally:
         bpy.data.batch_remove(ids=set(bpy.data.objects)-previous-keep)
@@ -752,13 +774,22 @@ def paints_slot(material, ci):
     """Does the skin go on this material? Only on the one the composite inputs name, like the
     game (the CS:GO AWP's scope glass is a material of its own: shared_scope); without that name,
     everything but glass."""
-    if material is None:
+    if material is None or material.node_tree is None:
+        return False
+    if not any(n.type == 'BSDF_PRINCIPLED' for n in material.node_tree.nodes):
         return False
     stem = re.sub(r'\.\d{3}$', '', material.name).lower()  # awp.001 -> awp
     target = (ci or {}).get("target", "").lower()
     if target:
         return stem == target
     return not any(w in stem for w in ("scope", "glass", "lens"))
+
+
+def _paint_image(path, color):
+    if not path:
+        return None
+    img = load_image(texture_file(path), color)
+    return img if img is not None and img.size[0] else None
 
 
 def build_material(base, kit, paint, ci, legacy, ob=None):
@@ -774,6 +805,10 @@ def build_material(base, kit, paint, ci, legacy, ob=None):
     g = Graph(nt)
     style = paint["style"]
     f, vec, tex = paint["floats"], paint["vectors"], paint["textures"]
+    mat[SEED_INPUTS_KEY] = json.dumps({
+        table: {name: paint[table][name] for name in ROLL_ORDER if name in paint[table]}
+        for table in ("bounds", "floats", "vectors")
+    })
     sub_color = _linked_or_value(nt, bsdf.inputs['Base Color'])
     sub_rough = _linked_or_value(nt, bsdf.inputs['Roughness'])
     sub_metal = _linked_or_value(nt, bsdf.inputs['Metallic'])
@@ -785,7 +820,6 @@ def build_material(base, kit, paint, ci, legacy, ob=None):
         sub_img = load_image(texture_file(ci["textures"]["g_tColor"]), True)
         if sub_img is not None:
             sub_color = g.image(sub_img, uv, "CS2 Substrate", (-1650, 1300)).outputs['Color']
-    obj_co = g.node('ShaderNodeTexCoord', (-2200, 0)).outputs['Object']
     # pattern placement: scale per weapon size (36 inch sheets, 18 for triplanar)
     triplanar = style in (2, 5)
     length = (ci or {}).get("floats", {}).get("g_flWeaponLength1", 32.0)
@@ -796,28 +830,32 @@ def build_material(base, kit, paint, ci, legacy, ob=None):
         # the normalised positions of triplanar styles
         scale *= (length / 18.0) if triplanar else (length / 36.0 * uvscale)
     pattern = None
-    if "g_tPattern" in tex and not triplanar:
+    pattern_img = _paint_image(tex.get("g_tPattern"), color=style in (6, 7, 8)) if style not in (0, 3) else None
+    if pattern_img is not None and not triplanar:
         pmap = g.node('ShaderNodeMapping', (-1900, 400), name="CS2 Pattern Map", label="CS2 Pattern Map")
         pmap.inputs['Scale'].default_value = (scale, scale, scale)
         g.link(uv, pmap.inputs['Vector'])
-        pattern = g.image(load_image(texture_file(tex["g_tPattern"]), color=style in (6, 7, 8)), pmap.outputs['Vector'],
-                          "CS2 Pattern", (-1650, 400))
-    elif "g_tPattern" in tex:
+        pattern = g.image(pattern_img, pmap.outputs['Vector'], "CS2 Pattern", (-1650, 400))
+    elif pattern_img is not None:
         from mathutils import Vector
         corners = [Vector(c) for c in ob.bound_box] if ob is not None else [Vector((-1, -1, -1)), Vector((1, 1, 1))]
         lo = Vector([min(c[i] for c in corners) for i in range(3)])
         hi = Vector([max(c[i] for c in corners) for i in range(3)])
-        pattern = triplanar_pattern(g, load_image(texture_file(tex["g_tPattern"]), color=False), scale,
-                                    (lo + hi) / 2, max(hi - lo))
+        pattern = triplanar_pattern(g, pattern_img, scale, (lo + hi) / 2, max(hi - lo))
     # wear and grime (their placement comes from the seed)
-    wmap = g.node('ShaderNodeMapping', (-1900, -100), name="CS2 Wear Map", label="CS2 Wear Map")
-    g.link(uv, wmap.inputs['Vector'])
-    gmap = g.node('ShaderNodeMapping', (-1900, -400), name="CS2 Grunge Map", label="CS2 Grunge Map")
-    g.link(uv, gmap.inputs['Vector'])
-    wear_tex = g.image(load_image(texture_file(tex.get("g_tWear", "materials/models/weapons/customization/shared/paint_wear_psd_a2abffd8.vtex")), False),
-                       wmap.outputs['Vector'], "CS2 Wear Texture", (-1650, -100))
-    grunge_tex = g.image(load_image(texture_file(tex.get("g_tGrunge", "materials/models/weapons/customization/shared/gun_grunge_psd_f3419fed.vtex")), True),
-                         gmap.outputs['Vector'], "CS2 Grunge Texture", (-1650, -400))
+    def mapped_texture(key, default, color, y):
+        path = tex.get(f"g_t{key}", default)
+        img = _paint_image(path, color)
+        if img is None and path != default:
+            img = _paint_image(default, color)
+        if img is None:
+            return None
+        mapping = g.node('ShaderNodeMapping', (-1900, y), name=f"CS2 {key} Map", label=f"CS2 {key} Map")
+        g.link(uv, mapping.inputs['Vector'])
+        return g.image(img, mapping.outputs['Vector'], f"CS2 {key} Texture", (-1650, y))
+
+    wear_tex = mapped_texture("Wear", DEFAULT_WEAR_TEXTURE, False, -100)
+    grunge_tex = mapped_texture("Grunge", DEFAULT_GRUNGE_TEXTURE, True, -400)
     wear = g.node('ShaderNodeValue', (-1650, -700), name="CS2 Wear", label="CS2 Wear").outputs[0]
     # weapon inputs: paint-by-number masks, cavity / AO
     masks = cavity = None
@@ -889,17 +927,19 @@ def build_material(base, kit, paint, ci, legacy, ob=None):
         coverage = keep_mask if coverage == 1.0 else g.math('MULTIPLY', coverage, keep_mask)
         durability = g.math('ADD', 1.0, g.math('MULTIPLY', g.math('MAXIMUM', g.math('SUBTRACT', 0.5, a), 0.0), 4.0))
     # wear: scratches through the paint, more on exposed edges, less where the paint is durable
-    score = g.math('MULTIPLY', wear_tex.outputs['Color'], durability)
+    level = g.math('SUBTRACT', wear_tex.outputs['Color'], WEAR_BLACK_LEVEL, clamp=True) if wear_tex else 0.5
+    score = g.math('MULTIPLY', level, durability)
     score = g.math('MULTIPLY', score, g.math('SUBTRACT', 1.25, g.math('MULTIPLY', edge, 0.5)))
-    threshold = g.math('MULTIPLY', wear, 0.85)
-    keep = g.node('ShaderNodeMapRange', (-900, -100))
+    threshold = g.math('MULTIPLY', g.math('POWER', wear, WEAR_THRESHOLD_POWER), WEAR_THRESHOLD_SCALE)
+    keep = g.node('ShaderNodeMapRange', (-900, -100), name="CS2 Wear Coverage", label="CS2 Wear Coverage")
     keep.clamp = True
     g.link(score, keep.inputs['Value'])
-    g.link(g.math('SUBTRACT', threshold, 0.04), keep.inputs['From Min'])
-    g.link(g.math('ADD', threshold, 0.04), keep.inputs['From Max'])
+    g.link(g.math('SUBTRACT', threshold, 0.04 + 0.12 * f.get("g_fWearSoftness", 0.0)), keep.inputs['From Min'])
+    g.link(threshold, keep.inputs['From Max'])
     paint_amount = keep.outputs['Result'] if coverage == 1.0 else g.math('MULTIPLY', keep.outputs['Result'], coverage)
-    grime = g.mix(g.math('MULTIPLY', g.math('MINIMUM', g.math('MULTIPLY', wear, 1.2), 1.0), 0.7), (1, 1, 1), grunge_tex.outputs['Color'])
-    paint_col = g.mix(1.0, paint_col, grime, blend='MULTIPLY')
+    if grunge_tex is not None:
+        grime = g.mix(g.math('MULTIPLY', g.math('MINIMUM', g.math('MULTIPLY', wear, 1.2), 1.0), 0.7), (1, 1, 1), grunge_tex.outputs['Color'])
+        paint_col = g.mix(1.0, paint_col, grime, blend='MULTIPLY')
     if not isinstance(ao, float):
         paint_col = g.mix(0.5, paint_col, ao, blend='MULTIPLY')
     albedo = g.mix(paint_amount, sub_color, paint_col, (-500, 300))
@@ -922,14 +962,21 @@ def build_material(base, kit, paint, ci, legacy, ob=None):
     return mat
 
 
+def _skin_materials(weapon, kit=None):
+    """The displayed skin and the material that a sticker layer will restore."""
+    hd, legacy = skin_meshes(weapon)
+    for ob in sorted(hd + legacy, key=lambda ob: ob.hide_viewport and ob.hide_render):
+        for slot in ob.material_slots:
+            mat = slot.material
+            source = stickers.original(mat)
+            for candidate in (mat, source) if source != mat else (mat,):
+                if candidate is not None and candidate.get(SKIN_KEY) and (kit is None or candidate[SKIN_KEY] == kit):
+                    yield candidate
+
+
 def skin_material(weapon):
     """First skin material on the weapon's meshes."""
-    hd, legacy = skin_meshes(weapon)
-    for ob in hd + legacy:
-        for slot in ob.material_slots:
-            if slot.material is not None and slot.material.get(SKIN_KEY):
-                return slot.material
-    return None
+    return next(_skin_materials(weapon), None)
 
 
 def skin_of(weapon):
@@ -942,40 +989,126 @@ def skin_of(weapon):
     return m[SKIN_KEY] if m is not None else None
 
 
-def update_skin(weapon):
-    """Wear and seed of the weapon's skin into its materials."""
+def _seed_inputs(kit, materials):
+    for mat in materials:
+        if SEED_INPUTS_KEY in mat:
+            return json.loads(mat[SEED_INPUTS_KEY])
+    try:
+        return paint_kit(kit)
+    except (OSError, KeyError, ValueError, RuntimeError):
+        return None
+
+
+def _pattern_maps(nodes):
+    return [node for node in nodes if node.type == 'MAPPING' and node.name.startswith("CS2 Pattern Map")]
+
+
+def _mapped_image(node):
+    return any(link.to_node.type == 'TEX_IMAGE' and link.to_node.image is not None
+               for link in node.outputs['Vector'].links)
+
+
+def _skin_controls(kit, materials):
+    """Only show controls that have an input in the loaded finish."""
+    wear = pattern = wear_seed = False
+    for mat in materials:
+        if mat.node_tree is None:
+            continue
+        nodes = mat.node_tree.nodes
+        wear_node = nodes.get("CS2 Wear")
+        wear |= bool(wear_node and wear_node.outputs[0].is_linked)
+        pattern |= any(_mapped_image(node) for node in _pattern_maps(nodes))
+        wear_seed |= any(_mapped_image(nodes[name]) for name in ("CS2 Wear Map", "CS2 Grunge Map") if name in nodes)
+    paint = _seed_inputs(kit, materials) if pattern else None
+    return wear, bool(paint and _pattern_varies(paint)), wear_seed
+
+
+def _update_mapping(node, values, channel):
+    offset = values[f"g_v{channel}TexCoordOffset"]
+    node.inputs['Location'].default_value[:2] = offset
+    node.inputs['Rotation'].default_value[2] = math.radians(values[f"g_fl{channel}TexCoordRotation"])
+    if channel != "Pattern":
+        scale = values[f"g_fl{channel}TexCoordScale"]
+        node.inputs['Scale'].default_value = (scale, scale, scale)
+
+
+def _upgrade_wear_graph(tree):
+    """Update an unmodified old wear branch in place, including the copy under stickers."""
+    nodes = tree.nodes
+    if "CS2 Wear Coverage" in nodes or "CS2 Wear Texture" not in nodes:
+        return
+    wear, texture = nodes.get("CS2 Wear"), nodes["CS2 Wear Texture"]
+    if wear is None or texture.type != 'TEX_IMAGE' or texture.image is None:
+        return
+
+    def source(socket, operation):
+        if socket.is_linked:
+            node = socket.links[0].from_node
+            if node.type == 'MATH' and node.operation == operation:
+                return node
+        return None
+
+    for keep in list(nodes):
+        if keep.type != 'MAP_RANGE':
+            continue
+        lower = source(keep.inputs['From Min'], 'SUBTRACT')
+        upper = source(keep.inputs['From Max'], 'ADD')
+        if lower is None or upper is None:
+            continue
+        threshold = source(lower.inputs[0], 'MULTIPLY')
+        if threshold is None or threshold != source(upper.inputs[0], 'MULTIPLY'):
+            continue
+        edge_score = source(keep.inputs['Value'], 'MULTIPLY')
+        score = source(edge_score.inputs[0], 'MULTIPLY') if edge_score else None
+        if (not threshold.inputs[0].is_linked or threshold.inputs[0].links[0].from_node != wear
+                or threshold.inputs[1].is_linked or not math.isclose(threshold.inputs[1].default_value, 0.85, abs_tol=1e-6)
+                or score is None or not score.inputs[0].is_linked or score.inputs[0].links[0].from_node != texture):
+            continue
+        graph = Graph(tree)
+        level = graph.math('SUBTRACT', texture.outputs['Color'], WEAR_BLACK_LEVEL, clamp=True, loc=(-1450, -100))
+        graph.link(level, score.inputs[0])
+        curve = graph.math('POWER', wear.outputs[0], WEAR_THRESHOLD_POWER)
+        graph.link(curve, threshold.inputs[0])
+        threshold.inputs[1].default_value = WEAR_THRESHOLD_SCALE
+        graph.link(threshold.outputs[0], keep.inputs['From Max'])
+        if not upper.outputs[0].is_linked:
+            nodes.remove(upper)
+        keep.name = keep.label = "CS2 Wear Coverage"
+        break
+
+
+def update_skin(weapon, wear=None, seed=None):
+    """Synchronize the visible materials and their sticker-free sources."""
     kit = skin_of(weapon)
     if not kit:
         return
-    paint = paint_kit(kit)
-    sv = seed_values(paint, weapon.cs2_skin_seed)
-    rot = sv["g_flPatternTexCoordRotation"]
-    po = sv["g_vPatternTexCoordOffset"]
-    hd, legacy = skin_meshes(weapon)
-    for ob in hd + legacy:
-        for slot in ob.material_slots:
-            m = slot.material
-            if m is None or m.get(SKIN_KEY) != kit or m.node_tree is None:
-                continue
-            m["cs2_skin_wear"] = weapon.cs2_skin_wear          # the mesh alone keeps its settings
-            m["cs2_skin_seed"] = weapon.cs2_skin_seed
-            nodes = m.node_tree.nodes
-            if "CS2 Wear" in nodes:
-                nodes["CS2 Wear"].outputs[0].default_value = weapon.cs2_skin_wear
-            for n in nodes:
-                if n.name.startswith("CS2 Pattern Map"):
-                    n.inputs['Rotation'].default_value[2] = math.radians(rot)
-                    n.inputs['Location'].default_value[0] = po[0]
-                    n.inputs['Location'].default_value[1] = po[1]
-            for node_name, key in (("CS2 Wear Map", "Wear"), ("CS2 Grunge Map", "Grunge")):
-                if node_name in nodes:
-                    n = nodes[node_name]
-                    s = sv[f"g_fl{key}TexCoordScale"]
-                    n.inputs['Scale'].default_value = (s, s, s)
-                    n.inputs['Rotation'].default_value[2] = math.radians(sv[f"g_fl{key}TexCoordRotation"])
-                    off = sv[f"g_v{key}TexCoordOffset"]
-                    n.inputs['Location'].default_value[0] = off[0]
-                    n.inputs['Location'].default_value[1] = off[1]
+    wear = weapon.cs2_skin_wear if wear is None else wear
+    seed = weapon.cs2_skin_seed if seed is None else seed
+    materials = dict.fromkeys(_skin_materials(weapon, kit))
+    values = paint = None
+    for mat in materials:
+        tree = mat.node_tree
+        if tree is None or not mat.is_editable:
+            continue
+        node = tree.nodes.get("CS2 Wear")
+        if node is not None and node.outputs[0].default_value != wear:
+            _upgrade_wear_graph(tree)
+            node.outputs[0].default_value = wear
+        if mat.get("cs2_skin_wear") != wear:
+            mat["cs2_skin_wear"] = wear                 # retains settings if the mesh loses its owner
+        if mat.get("cs2_skin_seed") == seed:
+            continue
+        if values is None:
+            paint = _seed_inputs(kit, materials)
+            values = seed_values(paint or {"bounds": {}, "floats": {}, "vectors": {}}, seed)
+        if paint is not None:
+            for mapping in _pattern_maps(tree.nodes):
+                _update_mapping(mapping, values, "Pattern")
+        for key in ("Wear", "Grunge"):
+            mapping = tree.nodes.get(f"CS2 {key} Map")
+            if mapping is not None and mapping.type == 'MAPPING':
+                _update_mapping(mapping, values, key)
+        mat["cs2_skin_seed"] = seed
 
 
 last_note = ""          # warning of the last apply_skin (the browser shows it)
@@ -985,6 +1118,7 @@ def apply_skin(weapon, kit):
     """Put a paint kit on an imported weapon (its root empty or armature, or a lone mesh of it).
     Returns (kit info, warning or "")."""
     weapon = anim.weapon_root(weapon) or weapon
+    _adopt(weapon.name)
     cat = catalog()
     info = cat["kits"].get(kit)
     if info is None:
@@ -1052,8 +1186,7 @@ def apply_skin(weapon, kit):
 
 def remove_skin(weapon, keep_props=False):
     weapon = anim.weapon_root(weapon) or weapon
-    if weapon.cs2_decals:
-        stickers.strip(weapon)
+    stickers.strip(weapon)
     raw = weapon.get(ORIGINAL_KEY)
     originals = json.loads(raw) if raw else {}
     hd, legacy = skin_meshes(weapon)
@@ -1132,11 +1265,12 @@ def _adopt(name):
     ob[SKIN_KEY] = m[SKIN_KEY]
     _quiet = True
     try:
-        if "cs2_skin_wear" in m:
-            ob.cs2_skin_wear = float(m["cs2_skin_wear"])
-        elif m.node_tree is not None and "CS2 Wear" in m.node_tree.nodes:
-            ob.cs2_skin_wear = float(m.node_tree.nodes["CS2 Wear"].outputs[0].default_value)
-        if "cs2_skin_seed" in m:
+        if not ob.is_property_set("cs2_skin_wear"):
+            if "cs2_skin_wear" in m:
+                ob.cs2_skin_wear = float(m["cs2_skin_wear"])
+            elif m.node_tree is not None and "CS2 Wear" in m.node_tree.nodes:
+                ob.cs2_skin_wear = float(m.node_tree.nodes["CS2 Wear"].outputs[0].default_value)
+        if not ob.is_property_set("cs2_skin_seed") and "cs2_skin_seed" in m:
             ob.cs2_skin_seed = int(m["cs2_skin_seed"])
     finally:
         _quiet = False
@@ -1151,12 +1285,23 @@ _quiet = False          # settings written back from a material: nothing to upda
 
 def _on_wear(self, context):
     if not _quiet:
+        _adopt(self.name)
         update_skin(self)
 
 
 def _on_seed(self, context):
     if not _quiet:
+        _adopt(self.name)
         update_skin(self)
+
+
+@persistent
+def _animate_skin(scene, depsgraph):
+    # Evaluating an F-curve updates the object property without running its RNA callback.
+    for weapon in scene.objects:
+        if weapon.animation_data is not None and weapon.get(SKIN_KEY):
+            evaluated = weapon.evaluated_get(depsgraph)
+            update_skin(weapon, evaluated.cs2_skin_wear, evaluated.cs2_skin_seed)
 
 
 class CS2_OT_skin_apply(bpy.types.Operator):
@@ -1173,7 +1318,6 @@ class CS2_OT_skin_apply(bpy.types.Operator):
         if weapon is None:
             self.report({'WARNING'}, "Select a weapon.")
             return {'CANCELLED'}
-        _adopt(weapon.name)
         try:
             info, note = apply_skin(weapon, self.kit)
         except Exception as exc:  # noqa: BLE001
@@ -1494,9 +1638,9 @@ def draw_skin_box(layout, context, weapon=None):
     row = box.row()
     row.scale_y = 1.25
     row.operator(CS2_OT_skin_browser.bl_idname, icon='BRUSH_DATA').weapon = weapon.name
-    stickers.draw(layout, weapon)
     kit = skin_of(weapon)
     if not kit:
+        stickers.draw(layout, weapon)
         return
     if not weapon.get(SKIN_KEY) and weapon.name not in _adopting:
         _adopting.add(weapon.name)
@@ -1505,12 +1649,16 @@ def draw_skin_box(layout, context, weapon=None):
     row = box.row(align=True)
     row.label(text=info.get("title", kit), icon='MATERIAL')
     row.operator(CS2_OT_skin_remove.bl_idname, text="", icon='X').weapon = weapon.name
-    col = box.column(align=True)
-    col.prop(weapon, "cs2_skin_wear", slider=True, text=f"Wear: {wear_name(weapon.cs2_skin_wear)}")
-    if info:
-        col.label(text=f"Range of this skin: {info['wear_min']:.2f} - {info['wear_max']:.2f}")
-    box.prop(weapon, "cs2_skin_seed")
+    wear, pattern, wear_seed = _skin_controls(kit, tuple(_skin_materials(weapon, kit)))
+    if wear:
+        col = box.column(align=True)
+        col.prop(weapon, "cs2_skin_wear", slider=True, text=f"Wear: {wear_name(weapon.cs2_skin_wear)}")
+        if info:
+            col.label(text=f"Range of this skin: {info['wear_min']:.2f} - {info['wear_max']:.2f}")
+    if pattern or wear_seed:
+        box.prop(weapon, "cs2_skin_seed", text="Pattern Seed" if pattern else "Wear Seed")
     box.operator(CS2_OT_skin_export_ae.bl_idname, text="Export For After Effects", icon='EXPORT').weapon = weapon.name
+    stickers.draw(layout, weapon)
 
 
 classes = (CS2_OT_skin_apply, CS2_OT_skin_remove, CS2_OT_skin_browser, CS2_OT_skin_export_ae)
@@ -1523,10 +1671,12 @@ def register():
     bpy.types.Object.cs2_skin_wear = bpy.props.FloatProperty(name="Wear", min=0.0, max=1.0, default=0.05, precision=3,
                                                              update=_on_wear, description="Float of the skin: 0 Factory New ... 1 Battle-Scarred")
     bpy.types.Object.cs2_skin_seed = bpy.props.IntProperty(name="Pattern Seed", min=0, max=1000, default=0, update=_on_seed,
-                                                           description="Pattern template: placement of the pattern, scratches and grime")
+                                                           description="Placement of scratches, grime and any variable paint pattern")
+    bpy.app.handlers.frame_change_post.append(_animate_skin)
 
 
 def unregister():
+    bpy.app.handlers.frame_change_post.remove(_animate_skin)
     stickers.unregister()
     del bpy.types.Object.cs2_skin_seed
     del bpy.types.Object.cs2_skin_wear

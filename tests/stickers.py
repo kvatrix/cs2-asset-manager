@@ -5,7 +5,100 @@ from pathlib import Path
 
 import addon_utils
 import bpy
+import numpy as np
 from mathutils import Vector
+
+
+def assert_wear_curve(item, mat):
+    nodes = mat.node_tree.nodes
+    threshold = nodes[item.uid + ' Wear']
+    assert threshold.operation == 'MULTIPLY_ADD'
+    difference = threshold.outputs[0].links[0].to_node
+    red = difference.inputs[0].links[0].from_socket
+    assert difference.operation == 'SUBTRACT' and red.name == 'Red'
+    smooth = difference.outputs[0].links[0].to_node
+    assert smooth.interpolation_type == 'SMOOTHSTEP'
+    pixels = np.empty(len(item.scratches.pixels), dtype=np.float32)
+    item.scratches.pixels.foreach_get(pixels)
+    samples = []
+    previous_wear = item.wear
+    for level in (0, .05, .15, .3, .5, .7, .9, 1):
+        item.wear = level
+        edge = threshold.inputs[0].default_value * threshold.inputs[1].default_value
+        edge += threshold.inputs[2].default_value
+        t = np.clip((pixels[::4] - edge) / smooth.inputs['From Max'].default_value, 0, 1)
+        samples.append(float(np.mean(t*t*(3-2*t))))
+    item.wear = previous_wear
+    assert samples[0] == 1 and samples[-1] < 1e-10
+    assert all(a > b for a, b in zip(samples, samples[1:])), samples
+    assert .9 < samples[2] < .99, samples
+
+
+def simulate_saved_legacy_wear(mat, item):
+    nt = mat.node_tree
+    threshold = nt.nodes[item.uid + ' Wear']
+    threshold.name += ' Unused'
+    difference = threshold.outputs[0].links[0].to_node
+    smooth = difference.outputs[0].links[0].to_node
+    targets = [link.to_socket for link in smooth.outputs['Result'].links]
+    legacy_input = nt.nodes.new('ShaderNodeMath')
+    legacy_input.operation = 'MULTIPLY_ADD'
+    nt.links.new(nt.nodes[item.uid + ' Scratches'].outputs['Color'], legacy_input.inputs[0])
+    legacy = nt.nodes.new('ShaderNodeMath')
+    legacy.name = item.uid + ' Wear'
+    legacy.operation = 'GREATER_THAN'
+    legacy.inputs[1].default_value = item.wear
+    nt.links.new(legacy_input.outputs[0], legacy.inputs[0])
+    for target in targets:
+        nt.links.new(legacy.outputs[0], target)
+    for node in (smooth, difference, threshold):
+        nt.nodes.remove(node)
+
+
+def assert_transfer(prefs, ctx, skins, mode, first, second, source):
+    edit = bpy.ops.cs2_sticker.edit
+    assert bpy.ops.cs2_sticker.copy(weapon=source.name) == {'FINISHED'}
+    # A subsequent edit on the source must not mutate the clipboard.
+    first.angle = .75
+    prefs.asset_source = 'GAME' if mode == 'LOCAL' else 'LOCAL'
+    try:
+        ctx.scene.weapon_enum = 'rif1'
+        assert bpy.ops.am.weapon_select(attach_to_character=False, initial_model='LEGACY') == {'FINISHED'}
+    finally:
+        prefs.asset_source = mode
+    dest = skins.selected_weapon(ctx)
+    assert dest != source and bool(dest.get('cs2_game_item')) != bool(source.get('cs2_game_item'))
+    assert skins.export_meshes(dest) == skins.skin_meshes(dest)[1]
+    assert bpy.ops.cs2_sticker.paste(weapon=dest.name) == {'FINISHED'}
+    legacy_mesh = skins.export_meshes(dest)[0]
+    assert all(item.uid in legacy_mesh.data.attributes for item in dest.cs2_decals)
+    skins.apply_skin(dest, 'ak47_autoexec_camo')
+    assert edit(weapon=dest.name, action='ADD', key='dreamhack/dh_gologo1') == {'FINISHED'}
+    dest.cs2_skin_wear = .23
+    dest.cs2_skin_seed = 717
+    removed = skins.stickers.selected(dest).uid
+    mesh = skins.export_meshes(dest)[0]
+    base = skins.stickers.original(mesh.active_material)
+    assert bpy.ops.cs2_sticker.paste(weapon=dest.name) == {'FINISHED'}
+    new, custom = dest.cs2_decals
+    assert skins.stickers.selected(dest) == custom
+    assert (new.angle, new.scale, new.wear) == (.5, .75, .25)
+    assert new.image == first.image and new.mask == first.mask and new.spectrum == first.spectrum
+    assert custom.image == second.image and custom.x == second.x
+    assert {first.uid, second.uid, removed}.isdisjoint({new.uid, custom.uid})
+    assert removed not in mesh.data.attributes
+    assert new.uid in mesh.data.attributes and custom.uid in mesh.data.attributes
+    assert skins.stickers.original(mesh.active_material) == base
+    assert mesh.active_material['cs2_skin_seed'] == 717
+    assert abs(mesh.active_material['cs2_skin_wear'] - .23) < 1e-6
+    assert skins.skin_of(dest) == 'ak47_autoexec_camo'
+    transform = skins.stickers._LOCAL_TO_GAME
+    if mode == 'GAME':
+        transform = transform.inverted()
+    assert (Vector(new.center) - transform @ Vector(first.center)).length < new.width * .05
+    assert abs(new.width / first.width - transform.col[0].length) < 1e-4
+    assert first.angle == .75 and not skins.skin_of(source)
+    first.angle = .5
 
 
 def run(folder, mode):
@@ -32,11 +125,13 @@ def run(folder, mode):
     assert first.image and first.spectrum and first.mask
     first.scale, first.angle, first.wear = .75, .5, .25
     uid = first.uid
+    assert_wear_curve(first, hd[0].active_material)
     owner.cs2_sticker_image = bpy.data.images.new('Test', 64, 32, alpha=True)
     assert edit(weapon=name, action='ADD') == {'FINISHED'}
     second = decals.selected(owner)
     second.x = -.25
     assert first.x == 0 and second.image == owner.cs2_sticker_image
+    assert_transfer(prefs, ctx, skins, mode, first, second, owner)
     assert bpy.ops.am.weapon_select(attach_to_character=False, initial_model='LEGACY') == {'FINISHED'}
     other = skins.selected_weapon(ctx)
     assert other != owner and not other.cs2_decals
@@ -50,12 +145,14 @@ def run(folder, mode):
     assert skins.skin_of(owner) == 'cu_ak47_asiimov'
     skins.apply_skin(owner, 'ak47_autoexec_camo')
     assert skins.export_meshes(owner) == hd
+    simulate_saved_legacy_wear(hd[0].active_material, first)
     with tempfile.TemporaryDirectory() as work:
         path = str(Path(work) / 'stickers.blend')
         bpy.ops.wm.save_as_mainfile(filepath=path, relative_remap=False)
         bpy.ops.wm.open_mainfile(filepath=path)
         owner = ctx.scene.objects[name]
         assert len(owner.cs2_decals) == 2 and decals.selected(owner).x == -.25
+        assert_wear_curve(owner.cs2_decals[0], skins.export_meshes(owner)[0].active_material)
         assert edit(weapon=name, action='REMOVE') == {'FINISHED'}
         first = decals.selected(owner)
         assert first.uid == uid and first.angle == .5 and first.scale == .75
@@ -86,6 +183,24 @@ def run(folder, mode):
         scene.frame_set(30)
         assert decals.selected(vm).uid in ob.evaluated_get(ctx.evaluated_depsgraph_get()).data.attributes
         assert not owner.cs2_decals
+        assert bpy.ops.cs2_sticker.copy(weapon=vm.name) == {'FINISHED'}
+        assert bpy.ops.cs2_sticker.paste(weapon=owner.name) == {'CANCELLED'}
+        assert not owner.cs2_decals
+        scene.weapon_enum = 'pist9'
+        assert bpy.ops.am.weapon_select(attach_to_character=False) == {'FINISHED'}
+        deagle = skins.selected_weapon(ctx)
+        assert bpy.ops.cs2_sticker.paste(weapon=deagle.name) == {'FINISHED'}
+        vm_layer = decals.selected(vm)
+        world_layer = decals.selected(deagle)
+        assert vm_layer.uid != world_layer.uid and vm_layer.image == world_layer.image
+        assert tuple(vm_layer.center) == tuple(world_layer.center)
+        world_layer.wear = .3
+        assert bpy.ops.cs2_sticker.copy(weapon=deagle.name) == {'FINISHED'}
+        camera, frame, root, animation = scene.camera, scene.frame_current, vm.parent, vm.animation_data
+        assert bpy.ops.cs2_sticker.paste(weapon=vm.name) == {'FINISHED'}
+        assert abs(decals.selected(vm).wear - .3) < 1e-6
+        assert scene.camera == camera and scene.frame_current == frame
+        assert vm.parent == root and vm.animation_data == animation
     b = browser.Browser()
     b.section = 'SKINS'
     b.skin_entries = [('a', 'Blue Sky', 'Rare'), ('b', 'Blue Sea', 'Rare')]
@@ -96,7 +211,8 @@ def run(folder, mode):
         b.search, b.category = query, category
         b.refilter()
         assert ''.join(e[0] for e in b.shown) == expected
-    print('PASS stickers, skin generations, recovery, save/reopen, animated Viewmodel, search:', mode)
+    print('PASS stickers, wear and migration, Game/Local and ordinary/Viewmodel paste, skin retention, '
+          'generations, recovery, save/reopen, animated surface and search:', mode)
 
 
 if __name__ == '__main__':
