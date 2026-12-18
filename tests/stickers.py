@@ -68,6 +68,36 @@ def assert_sticker_side(ctx, decals, vm, ob, label):
         assert ob.active_material == material and (item.angle, item.scale, item.wear) == (.5, .75, .25)
 
 
+def assert_editor_proportions(ctx, vm, ob, label):
+    """Compare the editor silhouette to the source mesh, independent of the FOV drivers."""
+    from CS2_ASSET_MANAGER_FULL_V3 import cs2_sticker_editor as editor
+
+    spans = sorted(np.ptp(editor._coordinates(ob.data), axis=0))
+    expected = spans[2] / spans[1]
+    original = vm.root['FOV'], vm.root['Left Hand'], vm.bound.data.lens
+    try:
+        for fov, mirror, lens in ((38., False, 30.), (105., True, 84.)):
+            vm.root['FOV'], vm.root['Left Hand'], vm.bound.data.lens = fov, mirror, lens
+            vm.root.update_tag()
+            ctx.view_layer.update()
+            dg = ctx.evaluated_depsgraph_get()
+            transform = editor._unproject(ctx.scene, vm.rig, dg)
+            assert transform is not None
+            assert editor.editor_space(ctx, vm.rig, dg) is None  # ordinary 3D view
+            view = SimpleNamespace(region_3d=SimpleNamespace())
+            editor._model_view(view, dg, [ob], vm.rig.get('cs2_game_item'), transform=transform)
+            ev = ob.evaluated_get(dg)
+            rotation = view.region_3d.view_rotation.inverted().to_matrix()
+            axes = rotation @ (transform @ ev.matrix_world).to_3x3()
+            xy = editor._coordinates(ev.data) @ np.asarray(axes).T
+            width, height, _ = np.ptp(xy, axis=0)
+            assert abs(width / height / expected - 1) < .01, (label, fov, width / height, expected)
+    finally:
+        vm.root['FOV'], vm.root['Left Hand'], vm.bound.data.lens = original
+        vm.root.update_tag()
+        ctx.view_layer.update()
+
+
 def assert_viewmodel_sides(ctx, skins, mode, key):
     vm = ctx.scene.cs2_vm
     edit = bpy.ops.cs2_sticker.edit
@@ -85,8 +115,9 @@ def assert_viewmodel_sides(ctx, skins, mode, key):
             assert len(group) == 1 and skins.export_meshes(rig) == group, label
             assert edit(weapon=rig.name, action='ADD', key=key) == {'FINISHED'}
             assert_sticker_side(ctx, skins.stickers, vm, group[0], label)
+            assert_editor_proportions(ctx, vm, group[0], label)
             assert edit(weapon=rig.name, action='REMOVE') == {'FINISHED'}
-            print('PASS idle sticker side and both nearest hits:', label)
+            print('PASS player side, both nearest hits and editor proportions:', label)
 
 
 def assert_wear_curve(item, mat):

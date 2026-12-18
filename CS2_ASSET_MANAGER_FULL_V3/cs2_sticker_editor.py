@@ -1,19 +1,24 @@
-"""An isolated orthographic viewport looking at the original, evaluated weapon."""
+"""Orthographic placement on the posed weapon, before the Viewmodel camera projection."""
 from functools import partial
 
 import bpy
+import gpu
 import numpy as np
 from bpy.app.handlers import persistent
 from bpy.props import EnumProperty, StringProperty
+from gpu_extras.presets import draw_texture_2d
 from mathutils import Matrix, Vector, geometry
 from mathutils.bvhtree import BVHTree
 
 from . import cs2_stickers as decals
+from . import cs2_vm_slots as slots
 
 
 _TAB = "Sticker Editor"
 _editors = {}
 _bindings = []
+_buffers = {}
+_handler = None
 
 
 def _session(context):
@@ -31,6 +36,72 @@ def _owner(context, entry):
             return owner
         return next((ob for ob in context.scene.objects if ob.session_uid == uid), None)
     return None
+
+
+def _unproject(scene, owner, depsgraph):
+    """Keep armature deformation, but remove the camera, FOV, mirror and placement chain."""
+    for vm in slots.instances(scene):
+        if vm.rig == owner and vm.offset:
+            return vm.offset.evaluated_get(depsgraph).matrix_world.inverted_safe()
+    return None
+
+
+def editor_space(context, owner, depsgraph):
+    entry = _session(context)
+    if entry and entry[3] == owner.session_uid:
+        return _unproject(context.scene, owner, depsgraph)
+    return None
+
+
+def _release(ptr):
+    buffer = _buffers.pop(ptr, None)
+    if buffer:
+        try:
+            buffer.free()
+        except ReferenceError:
+            pass  # Closing a window may have already freed its GPU context.
+
+
+def _draw_weapon():
+    context = bpy.context
+    entry = _session(context)
+    if not entry:
+        return
+    owner = _owner(context, entry)
+    if not owner:
+        return
+    transform = _unproject(context.scene, owner, context.evaluated_depsgraph_get())
+    if transform is None:
+        return
+    # A native orthographic view still sees the camera-plane scale on the rig.
+    # Draw with its inverse in this window only. The view and projection used by
+    # Blender's pan, orbit and cursor rays remain in undistorted model space.
+    ptr = context.window.as_pointer()
+    region, view = context.region, context.region_data
+    width, height = region.width, region.height
+    if not view or width < 2 or height < 2:
+        return
+    buffer = _buffers.get(ptr)
+    if not buffer or (buffer.width, buffer.height) != (width, height):
+        _release(ptr)
+        buffer = _buffers[ptr] = gpu.types.GPUOffScreen(width, height)
+    buffer.draw_view3d(context.scene, context.view_layer, context.space_data, region,
+                       view.view_matrix @ transform, view.window_matrix.copy(), do_color_management=True)
+    draw_texture_2d(buffer.texture_color, (0, 0), width, height)
+
+
+def _cleanup():
+    global _handler
+    for ptr, entry in tuple(_editors.items()):
+        win = _window(ptr)
+        if not win or win.screen.session_uid != entry[0]:
+            _release(ptr)
+            del _editors[ptr]
+    if _editors:
+        return .5
+    if _handler is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_handler, 'WINDOW')
+        _handler = None
 
 
 def _meshes(context, owner, viewport=None):
@@ -74,20 +145,26 @@ def _orientation(ob, world, pose, game):
 def reverse_view(context, owner, ob):
     if not _session(context):
         return False
-    evaluated = ob.evaluated_get(context.evaluated_depsgraph_get())
-    normal, _ = _orientation(ob, evaluated.matrix_world, _coordinates(evaluated.data), owner.get('cs2_game_item'))
+    dg = context.evaluated_depsgraph_get()
+    evaluated = ob.evaluated_get(dg)
+    world = _matrix(evaluated, editor_space(context, owner, dg))
+    normal, _ = _orientation(ob, world, _coordinates(evaluated.data), owner.get('cs2_game_item'))
     return normal.dot(context.space_data.region_3d.view_rotation @ Vector((0, 0, 1))) < 0
 
 
-def _model_view(space, depsgraph, meshes, game, reverse=False, area=None):
+def _matrix(evaluated, transform):
+    return transform @ evaluated.matrix_world if transform is not None else evaluated.matrix_world
+
+
+def _model_view(space, depsgraph, meshes, game, reverse=False, area=None, transform=None):
     evaluated = [ob.evaluated_get(depsgraph) for ob in meshes]
     pose = [_coordinates(ob.data) for ob in evaluated]
-    normal, up = _orientation(meshes[0], evaluated[0].matrix_world, pose[0], game)
+    normal, up = _orientation(meshes[0], _matrix(evaluated[0], transform), pose[0], game)
     rotation = _rotation(-normal if reverse else normal, up)
     inverse = rotation.inverted().to_matrix().to_4x4()
     oriented = []
     for ob, vertices in zip(evaluated, pose):
-        relative = inverse @ ob.matrix_world
+        relative = inverse @ _matrix(ob, transform)
         oriented.append(vertices @ np.array(relative.to_3x3()).T + np.array(relative.translation))
     low = Vector(np.min([points.min(axis=0) for points in oriented], axis=0))
     high = Vector(np.max([points.max(axis=0) for points in oriented], axis=0))
@@ -112,7 +189,7 @@ def _model_view(space, depsgraph, meshes, game, reverse=False, area=None):
     space.clip_end = size * 100
 
 
-def _frame_sticker(space, depsgraph, meshes, layer):
+def _frame_sticker(space, depsgraph, meshes, layer, transform=None):
     center, up, normal = Vector(layer.center), Vector(layer.up), Vector(layer.normal)
     tolerance = layer.width * .0001
     nearest = None
@@ -140,7 +217,7 @@ def _frame_sticker(space, depsgraph, meshes, layer):
     pose = [evaluated.data.vertices[i].co for i in indices]
     right = up.cross(normal)
     pivot = center + layer.width * (right * layer.x + up * layer.y)
-    world = evaluated.matrix_world
+    world = _matrix(evaluated, transform)
     location = world @ geometry.barycentric_transform(pivot, *rest, *pose)
     upper = world @ geometry.barycentric_transform(pivot + up * layer.width, *rest, *pose)
     outward = world.inverted_safe().transposed().to_3x3() @ geometry.normal(*pose)
@@ -159,6 +236,7 @@ def _window(ptr):
 
 def _close(ptr, screen_uid):
     win = _window(ptr)
+    _release(ptr)
     _editors.pop(ptr, None)
     if win and win.screen.session_uid == screen_uid:
         with bpy.context.temp_override(window=win, area=None, region=None):
@@ -211,6 +289,7 @@ class CS2_OT_sticker_open_editor(bpy.types.Operator):
                 and context.mode == 'OBJECT' and not _session(context))
 
     def execute(self, context):
+        global _handler
         owner = context.scene.objects.get(self.weapon)
         # A Viewmodel panel may point to a different weapon than the source
         # viewport's Local View. Check global visibility without that area.
@@ -220,8 +299,7 @@ class CS2_OT_sticker_open_editor(bpy.types.Operator):
             self.report({'WARNING'}, "Show the weapon in the scene before opening the editor")
             return {'CANCELLED'}
         before = {win.as_pointer() for win in context.window_manager.windows}
-        for ptr in _editors.keys() - before:
-            del _editors[ptr]
+        _cleanup()
         if 'FINISHED' not in bpy.ops.screen.area_dupli('INVOKE_DEFAULT'):
             self.report({'WARNING'}, "Could not open the Sticker Editor window")
             return {'CANCELLED'}
@@ -251,13 +329,20 @@ class CS2_OT_sticker_open_editor(bpy.types.Operator):
                 space.show_object_select_mesh = True
                 _isolate(bpy.context, space, meshes)
                 space.show_object_select_mesh = False
-                _model_view(space, bpy.context.evaluated_depsgraph_get(),
-                            meshes, owner.get('cs2_game_item'))
+                dg = bpy.context.evaluated_depsgraph_get()
+                transform = _unproject(win.scene, owner, dg)
+                if transform is not None:
+                    space.show_gizmo = False
+                _model_view(space, dg, meshes, owner.get('cs2_game_item'), transform=transform)
             except (RuntimeError, AttributeError) as exc:
                 bpy.app.timers.register(partial(_close, ptr, screen_uid))
                 self.report({'WARNING'}, str(exc))
                 return {'CANCELLED'}
         _editors[ptr] = (screen_uid, area.as_pointer(), win.scene.session_uid, owner.session_uid, owner.name)
+        if transform is not None and _handler is None:
+            _handler = bpy.types.SpaceView3D.draw_handler_add(_draw_weapon, (), 'WINDOW', 'POST_PIXEL')
+        if not bpy.app.timers.is_registered(_cleanup):
+            bpy.app.timers.register(_cleanup, first_interval=.5)
         bpy.app.timers.register(partial(_activate_sidebar, ptr, screen_uid), first_interval=.1)
         return {'FINISHED'}
 
@@ -291,12 +376,13 @@ class CS2_OT_sticker_editor_view(bpy.types.Operator):
         if not meshes:
             return {'CANCELLED'}
         depsgraph = context.evaluated_depsgraph_get()
+        transform = editor_space(context, owner, depsgraph)
         if self.action in {'MODEL', 'SIDE'}:
             reverse = self.action == 'SIDE' and not reverse_view(context, owner, meshes[0])
-            _model_view(space, depsgraph, meshes, owner.get('cs2_game_item'), reverse, context.area)
+            _model_view(space, depsgraph, meshes, owner.get('cs2_game_item'), reverse, context.area, transform)
         else:
             layer = decals.selected(owner)
-            if not layer or not _frame_sticker(space, depsgraph, meshes, layer):
+            if not layer or not _frame_sticker(space, depsgraph, meshes, layer, transform):
                 return {'CANCELLED'}
         context.area.tag_redraw()
         return {'FINISHED'}
@@ -362,7 +448,12 @@ _classes = (CS2_OT_sticker_open_editor, CS2_OT_sticker_editor_view, CS2_OT_stick
 
 @persistent
 def _clear_windows(_):
+    if bpy.app.timers.is_registered(_cleanup):
+        bpy.app.timers.unregister(_cleanup)
+    for ptr in tuple(_buffers):
+        _release(ptr)
     _editors.clear()
+    _cleanup()
 
 
 def register():
@@ -385,5 +476,6 @@ def unregister():
     bpy.app.handlers.load_pre.remove(_clear_windows)
     for ptr, entry in tuple(_editors.items()):
         _close(ptr, entry[0])
+    _clear_windows(None)
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

@@ -406,7 +406,9 @@ def _refresh_projection(owner, item):
 
 def _surfaces(context, owner):
     """Snapshot one gesture. Never keep evaluated RNA references across mesh updates."""
+    from . import cs2_sticker_editor as editor
     dg = context.evaluated_depsgraph_get()
+    transform = editor.editor_space(context, owner, dg)
     space = context.space_data
     viewport = space if space and space.type == 'VIEW_3D' else None
     for ob in skins.export_meshes(owner):
@@ -419,7 +421,7 @@ def _surfaces(context, owner):
         triangles = [tuple(t.vertices) for t in mesh.loop_triangles]
         vertices = [v.co.copy() for v in mesh.vertices]
         tree = BVHTree.FromPolygons(vertices, triangles, all_triangles=True)
-        world = evaluated.matrix_world.copy()
+        world = editor._matrix(evaluated, transform).copy()
         yield ob, world, world.inverted_safe(), vertices, triangles, tree
 
 

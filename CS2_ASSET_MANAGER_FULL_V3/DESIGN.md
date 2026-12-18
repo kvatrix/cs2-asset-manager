@@ -52,7 +52,10 @@ Reuse the square picker for the CS2 catalog and Blender's image selector for
 custom art. Follow the layer list with Place on Surface and Remove, then native
 placement and finish rows. The crosshair and status bar indicate placement;
 Esc cancels. Use an isolated, orthographic Material Preview window for
-close-up placement with Frame Model and Frame Sticker together. Fit the
+close-up placement with Frame Model and Frame Sticker together. Show the posed
+weapon at its natural aspect ratio before camera-plane scaling or mirroring.
+Use that same coordinate space for framing, side selection and pointer hits;
+leave the scene camera, projection drivers and animation intact. Fit the
 player-facing side in 80% of the space clear of the sidebar. View Other Side
 changes the view; Move to Other Side belongs to the selected layer. Only the
 isolated editor binds left click and drag directly to placement, Ctrl-wheel

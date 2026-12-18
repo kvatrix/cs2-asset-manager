@@ -25,7 +25,7 @@ $files += @('cs2-assets.exe','Source2Viewer-CLI.exe','libSkiaSharp.dll','spirv-c
 if ($files -match 'addon_prefs|__pycache__|\.pyc$|\.log$|\.blend1$') {throw 'Unexpected local files'}
 if ($files -match '/animation_packs/|\.(zip|vnmclip_c|vsnd_c)$') {throw 'Local animation packs cannot be distributed'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$target = Join-Path $dist 'CS2_Asset_Manager_3.3.1_Windows_x64.zip'
+$target = Join-Path $dist 'CS2_Asset_Manager_3.3.2_Windows_x64.zip'
 $part = "$target.$([guid]::NewGuid()).part"
 $zip = [IO.Compression.ZipFile]::Open($part,'Create')
 try {
