@@ -22,6 +22,7 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 
 from . import cs2_agent_timeline as timeline
 from . import cs2_gamedata as gd
+from . import cs2_weapon_selection as selection
 
 ADDON = __package__
 
@@ -144,16 +145,21 @@ def is_weapon(obj):
 def weapon_root(obj):
     """The object that stands for the weapon: its root empty (or the glTF armature of weapons
     imported before the armature was dropped), from any of its parts."""
-    depth = 0
-    while obj is not None and depth < 4:
+    part = obj
+    while obj is not None:
         if obj.get(WEAPON_ROOT_KEY) or is_weapon_armature(obj):
             return obj
         if obj.get(LEFT_GUN_OF_KEY):
-            return bpy.data.objects.get(obj[LEFT_GUN_OF_KEY])
+            return obj.get("cs2_pair_root") or bpy.data.objects.get(obj[LEFT_GUN_OF_KEY])
         if obj.type not in ('MESH', 'EMPTY'):
-            return None
+            break
         obj = obj.parent
-        depth += 1
+    # A user can clear the parent with Alt+P and delete the original empty.
+    # Keep this fallback after the parent walk so HD/Legacy parts stay one item.
+    if part and part.type == 'MESH' and (part.get('cs2_mount_r') or
+                                        (not part.parent and part.name.startswith('weapons/models/')
+                                         and '.vmdl_c.body_' in part.name)):
+        return part
     return None
 
 
@@ -239,8 +245,17 @@ def strip_weapon_armature(context, arm):
         bpy.data.armatures.remove(data)
     root.name = name                                 # weapon_model_path() reads the model from it
     if left_root is not None:
-        left_root[LEFT_GUN_OF_KEY] = root.name
+        link_pair(root, left_root)
     context.view_layer.update()
+    if left_root is None and root.get('cs2_mount_r'):
+        values = root['cs2_mount_r']
+        mount = Matrix([values[i:i+4] for i in range(0, 16, 4)])
+        for mesh, _parts in split:
+            for key in (MODEL_PATH_KEY, 'cs2_game_item', 'cs2_game_resource', 'cs2_weapon_unit'):
+                if key in root:
+                    mesh[key] = root[key]
+            local = mesh.matrix_local.inverted_safe() @ mount
+            mesh['cs2_mount_r'] = [v for row in local for v in row]
     return root
 
 
@@ -296,9 +311,16 @@ def split_mesh_by_groups(obj, groups):
     return obj, part
 
 
+def link_pair(weapon, left):
+    left[LEFT_GUN_OF_KEY] = weapon.name
+    weapon[LEFT_GUN_EMPTY_KEY] = left.name
+    left["cs2_pair_root"] = weapon
+    weapon["cs2_pair_left"] = left
+
+
 def left_gun_root(weapon):
     name = weapon.get(LEFT_GUN_EMPTY_KEY)
-    obj = bpy.data.objects.get(name) if name else None
+    obj = weapon.get("cs2_pair_left") or (bpy.data.objects.get(name) if name else None)
     return obj if obj is not None and obj.get(LEFT_GUN_OF_KEY) else None
 
 
@@ -356,7 +378,7 @@ def character_kind(rig, skeleton):
 
 
 def held_weapons(skeleton):
-    return [o for o in skeleton.children if o.get(WEAPON_KEY) and o.parent_type == 'BONE']
+    return [o for o in skeleton.children if o.get(WEAPON_KEY) and o.parent_type == 'BONE'] if skeleton else []
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1575,6 +1597,9 @@ def weapon_model_path(weapon):
     stored = weapon.get(MODEL_PATH_KEY)
     if stored and os.path.isfile(stored):
         return stored
+    if weapon.get('cs2_game_item'):
+        # A local glTF of the same model uses a different bind and different units.
+        return ""
     name = weapon.name
     base = name.split('.vmdl_c')[0]
     if base.startswith('weapons/models/'):
@@ -1649,6 +1674,10 @@ def weapon_model_frames(vpk, cp, skel_name, f):
         f = 0
     out = {}
     for side, bone in (('r', 'econ'), ('l', 'econ_l')):
+        # Shadow Daggers animate the blades themselves. The right econ point
+        # rotates independently of the blade, including in the idle clip.
+        if skel_name == 'knife_push':
+            bone = 'weapon_' + side
         i = wsk.index.get(bone)
         out[side] = wpn @ local_matrix(smp[f, i], smr[f, i]) if i is not None else (wpn if side == 'r' else None)
     return out
@@ -1692,15 +1721,62 @@ class WeaponGrip:
         return out
 
 
-def weapon_frame_matrix(weapon, path):
-    if weapon.get("cs2_game_item"):
-        # VRF 21.2 bakes the unit and basis conversion into mesh data.
-        from .game_rig import _AXES, _INCH
-        return _AXES @ Matrix.Scale(_INCH, 4)
-    frame = gltf_bone_frame(path, 'weapon_hand_r') if path else None
+def weapon_stem(weapon):
+    source = (weapon.get(MODEL_PATH_KEY) or weapon.get("cs2_game_resource") or weapon.get(WEAPON_KEY) or weapon.name)
+    return source.replace('\\', '/').split('/')[-1].split('.')[0]
+
+
+def _game_frame(path, side):
+    # VRF exports the attachment in metres, not at the mesh origin.
+    from .game_rig import _INCH
+    joint = 'weapon_' if os.path.basename(path).startswith('weapon_knife_push.') else 'ag1_hand_'
+    anchor = gltf_bone_frame(path, joint + side)
+    return anchor @ Matrix.Scale(_INCH, 4) if anchor is not None else None
+
+
+def _dagger_frame(side):
+    # The local export keeps the same blade geometry but omits weapon_r/l.
+    # Its mesh origin is half an inch below the secondary skeleton's root.
+    vpk, _ = open_game()
+    sk = gd.skeleton(vpk, 'animation/skeletons/weapons/knife_push.vnmskel_c')
+    idx = sk.index['weapon_' + side]
+    ref = gd.Clip({'m_nNumFrames': 1, 'm_trackCompressionSettings': []})
+    pos, rot = gd.model_space(ref, sk)[:2]
+    return KINV @ Matrix.Translation((0, 0, .5)) @ local_matrix(pos[0, idx], rot[0, idx])
+
+
+def weapon_frame_matrix(weapon, path, side='r'):
+    key = 'cs2_mount_' + side
+    stored = weapon.get(key, ())
+    if len(stored) == 16:
+        return Matrix([stored[i:i+4] for i in range(0, 16, 4)])
+    frame = None
+    if path:
+        if weapon.get('cs2_game_item'):
+            frame = _game_frame(path, side)
+        elif weapon_stem(weapon) == 'weapon_knife_push':
+            frame = _dagger_frame(side)
+        else:
+            frame = gltf_bone_frame(path, 'weapon_hand_' + side)
+    elif side == 'r' and len(weapon.get('cs2_weapon_frame', ())) == 16:
+        saved = weapon['cs2_weapon_frame']
+        return Matrix([saved[i:i+4] for i in range(0, 16, 4)])
     if frame is None:
         raise RuntimeError("Could not read the weapon model (%s)" % (path or weapon.name))
-    return frame
+    # glTF divides all vertex and joint positions by the scene unit scale.
+    # The agent importer instead puts that factor on the armature object.
+    return Matrix.Scale(1 / weapon.get('cs2_weapon_unit', bpy.context.scene.unit_settings.scale_length), 4) @ frame
+
+
+def remember_mount(weapon, path, context):
+    weapon[MODEL_PATH_KEY] = path
+    weapon['cs2_weapon_unit'] = context.scene.unit_settings.scale_length
+    for side in ('r', 'l') if 'weapon_hand_l' in weapon.data.bones else ('r',):
+        try:
+            mat = weapon_frame_matrix(weapon, path, side)
+        except (ValueError, KeyError, RuntimeError, OSError):
+            continue  # Still allow ordinary prop imports without a matching grip.
+        weapon['cs2_mount_' + side] = [v for row in mat for v in row]
 
 
 def clear_weapon_animation(weapon):
@@ -1725,14 +1801,31 @@ def attach_weapon(context, weapon, rig, skeleton, grip_left=True, fingers=True):
     """Put `weapon` in the right hand of the character like in the game, the left hand on it.
     A weapon still on its glTF armature gets an empty instead (strip_weapon_armature); the
     returned grip's .weapon is the object that holds it then."""
-    weapon = strip_weapon_armature(context, weapon)
-    vpk, _ = open_game()
+    if not skeleton or not rig or not all(b in skeleton.pose.bones for b in ('hand_r', 'hand_l')):
+        raise ValueError("Select a CS2 agent with hand bones")
+    if selection.viewmodel(context.scene, weapon):
+        raise ValueError("Import a world weapon from Weapons or Knives")
+    if not all(obj.is_editable for obj in (weapon, rig, skeleton)):
+        raise ValueError("Make the weapon and agent local before attaching")
+    if not skeleton.matrix_world.determinant() or not rig.matrix_world.determinant():
+        raise ValueError("The character has zero scale")
     path = weapon_model_path(weapon)
-    stem = os.path.splitext(os.path.basename(path))[0] if path else weapon.name.split('/')[-1].split('.vmdl_c')[0]
-    grip = WeaponGrip(vpk, stem)
+    grip = weapon_grip_for(weapon)
     weapon_frame = weapon_frame_matrix(weapon, path)
+    left_frame = weapon_frame_matrix(weapon, path, 'l') if grip.left_gun is not None else None
+    if left_frame is not None and weapon.type != 'ARMATURE' and not left_gun_root(weapon):
+        raise ValueError("The left half of this pair is missing. Import the pair again.")
+    if not weapon_frame.determinant() or (left_frame is not None and not left_frame.determinant()):
+        raise ValueError("Invalid weapon attachment transform")
     corr = corrections(skeleton)
 
+    same_owner = weapon.parent == skeleton and weapon.get(WEAPON_KEY)
+    if not weapon.get('cs2_keep_skeleton'):
+        weapon = strip_weapon_armature(context, weapon)
+    if weapon.get(WEAPON_KEY) and weapon.parent:
+        previous, skel = find_character(context, weapon.parent)
+        if skel:
+            detach_weapon(context, weapon, previous, skel)
     for old in held_weapons(skeleton):
         if old is not weapon:
             detach_weapon(context, old, rig, skeleton)
@@ -1740,7 +1833,6 @@ def attach_weapon(context, weapon, rig, skeleton, grip_left=True, fingers=True):
 
     context.view_layer.update()
     pose = skeleton_pose_now(context, skeleton)
-    hand_r = pose['hand_r'] @ corr['hand_r'].inverted()          # Source frame of the right hand
     # in the right hand's Blender bone frame: (bone frame -> Source frame) @ grip
     local = corr['hand_r'].inverted() @ grip.hand_to_weapon @ weapon_frame.inverted()
 
@@ -1751,16 +1843,20 @@ def attach_weapon(context, weapon, rig, skeleton, grip_left=True, fingers=True):
     weapon.rotation_mode = 'QUATERNION'
     weapon.matrix_basis = bone_parent_basis(skeleton, 'hand_r', local)
     weapon[WEAPON_KEY] = grip.skel_name
+    if weapon.type == 'MESH':
+        weapon[WEAPON_ROOT_KEY] = True
     weapon[WEAPON_GRIP_KEY] = [v for row in weapon.matrix_basis for v in row]
-    weapon[MODEL_PATH_KEY] = path
+    if path:
+        weapon[MODEL_PATH_KEY] = path
     weapon["cs2_weapon_frame"] = [v for row in weapon_frame for v in row]
-    owner = weapon_offset_owner(rig, skeleton)
+    owner = timeline_owner(rig, skeleton)
+    if not same_owner and not rig_actions(owner):
+        set_weapon_offset(owner)
     drive_weapon_offset(weapon, owner)
-    set_weapon_offset(owner)
 
     if grip.left_gun is not None:
         hand_l = pose['hand_l'] @ corr['hand_l'].inverted()
-        left_gun_in_hand(context, weapon, path, skeleton, hand_l @ grip.left_gun)
+        left_gun_in_hand(context, weapon, left_frame, skeleton, hand_l @ grip.left_gun)
     put_hands_on_weapon(context, weapon, rig, skeleton, grip, grip_left, fingers)
     grip.weapon = weapon
     return grip
@@ -1772,20 +1868,26 @@ def put_hands_on_weapon(context, weapon, rig, skeleton, grip, grip_left=True, fi
     On an IK RIG the left control's group then follows the weapon (follow_weapon) and the
     control stays free to adjust; a Child Of on the control itself moved it twice when the
     character moved. Run again to put the hand back on the grip."""
+    from . import cs2_hand_pose
+    cs2_hand_pose.release_import_preview(skeleton)
+    dual = grip.left_gun is not None
+    grip_left = grip_left and grip.two_handed and not dual
+    weapon["cs2_hands"] = 'TWO' if grip_left or dual else 'ONE'
+    if cs2_hand_pose.animated(rig, skeleton):
+        return
     remove_grip_constraints(rig, skeleton, weapon)
     drop_weapon_follow(context, rig, keep_world=False)
     old = grip_empty(weapon, create=False)
     if old is not None:
         bpy.data.objects.remove(old)
         del weapon[GRIP_EMPTY_KEY]
+    cs2_hand_pose.prepare_grip(context, rig, skeleton, grip, grip_left, fingers)
     corr = corrections(skeleton)
     context.view_layer.update()
     pose = skeleton_pose_now(context, skeleton)
     hand_r = pose['hand_r'] @ corr['hand_r'].inverted()
     wf = list(weapon.get("cs2_weapon_frame", []))
     model = skeleton.matrix_world.inverted() @ weapon.matrix_world @ Matrix([wf[0:4], wf[4:8], wf[8:12], wf[12:16]])
-    dual = grip.left_gun is not None
-    grip_left = grip_left and grip.two_handed and not dual
     hand_l = model @ grip.weapon_to_left if grip_left else pose['hand_l'] @ corr['hand_l'].inverted()
     targets = {}
     if grip_left and 'hand_l' in corr:
@@ -1820,7 +1922,7 @@ def two_hands_wanted(context):
 def set_weapon_hands(context, two):
     """Switch the selected character's weapon between two hands (left hand on the game grip,
     following the weapon) and one hand (the left hand lets go and stays free where it is)."""
-    weapon, (rig, skeleton) = selected_weapon_and_character(context)
+    rig, skeleton = held_character(context)
     if skeleton is None:
         return 0
     weapons = held_weapons(skeleton)
@@ -1831,15 +1933,13 @@ def set_weapon_hands(context, two):
         else:
             drop_weapon_follow(context, rig, keep_world=True)
             remove_grip_constraints(rig, skeleton, w)
-        w["cs2_hands"] = 'TWO' if two and grip.two_handed else 'ONE'
+        w["cs2_hands"] = 'TWO' if grip.left_gun or (two and grip.two_handed) else 'ONE'
     return len(weapons)
 
 
 def weapon_grip_for(weapon):
     vpk, _ = open_game()
-    path = weapon_model_path(weapon)
-    stem = os.path.splitext(os.path.basename(path))[0] if path else weapon.name.split('/')[-1].split('.vmdl_c')[0]
-    return WeaponGrip(vpk, stem)
+    return WeaponGrip(vpk, weapon_stem(weapon))
 
 
 def grip_empty(weapon, create=True):
@@ -1895,7 +1995,7 @@ def follow_weapon(context, rig, weapon):
     con.owner_space = con.target_space = 'WORLD'
     con.influence = 1.0
     # a clip baked on the rig keys the control without the follow (sample_clip_on_rig)
-    con.mute = library_action(rig) is not None
+    con.mute = library_action(rig) is not None or any(timeline.clips(rig))
     if not con.mute:
         ctrl.matrix_basis = Matrix.Identity(4)
     context.view_layer.update()
@@ -1932,7 +2032,7 @@ def drop_weapon_follow(context, rig, keep_world=True):
         return
     grp = rig.pose.bones[LEFT_IK_GROUP]
     ctrl = rig.pose.bones.get(LEFT_IK)
-    if keep_world and ctrl is not None:
+    if keep_world and ctrl is not None and not con.mute:
         context.view_layer.update()
         pose_now = ctrl.matrix.copy()
         grp.constraints.remove(con)
@@ -1942,10 +2042,9 @@ def drop_weapon_follow(context, rig, keep_world=True):
         grp.constraints.remove(con)
 
 
-def left_gun_in_hand(context, weapon, path, skeleton, gun_frame):
+def left_gun_in_hand(context, weapon, rest, skeleton, gun_frame):
     """Dual Berettas: put the left gun into the left hand and let it follow that hand. The
     left gun is its own empty (strip_weapon_armature), on old weapons the bone weapon_hand_l."""
-    rest = gltf_bone_frame(path, 'weapon_hand_l') if path else None
     left = left_gun_root(weapon)
     if left is not None and rest is not None:
         # the empty's children sit in the weapon's model space: put that space where the
@@ -2798,22 +2897,16 @@ class CS2_OT_anim_remove_last(bpy.types.Operator):
 
 
 def selected_weapon_and_character(context):
-    weapon = None
-    for obj in [context.active_object] + list(context.selected_objects):
-        w = weapon_root(obj)
-        if w is not None:
-            weapon = w
-            break
-    character = (None, None)
-    for obj in [context.active_object] + list(context.selected_objects):
-        if obj is None or weapon_root(obj) is not None:
-            continue
-        character = find_character(context, obj)
-        if character[1] is not None:
-            break
-    if character[1] is None and weapon is not None and weapon.parent is not None:
-        character = find_character(context, weapon.parent)
-    return weapon, character
+    weapons, agents = selection.candidates(context)
+    return selection.unique(weapons), selection.unique(agents, default=(None, None))
+
+
+def held_character(context):
+    """Drop/reset act on the actual owner even during a transfer selection."""
+    weapon, pair = selected_weapon_and_character(context)
+    if weapon and weapon.get(WEAPON_KEY) and weapon.parent:
+        return find_character(context, weapon.parent)
+    return pair
 
 
 class CS2_OT_weapon_attach(bpy.types.Operator):
@@ -2826,34 +2919,43 @@ class CS2_OT_weapon_attach(bpy.types.Operator):
 
     grip_left: bpy.props.BoolProperty(name="Left Hand On Weapon", default=True)
     fingers: bpy.props.BoolProperty(name="Grip Fingers", default=True)
+    weapon_name: bpy.props.EnumProperty(name="Weapon", items=selection.weapon_items, options={'SKIP_SAVE'})
+    agent_name: bpy.props.EnumProperty(name="Agent", items=selection.agent_items, options={'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
-        # cheap on purpose (runs on every redraw): a weapon and something else selected;
-        # which character it is gets resolved on click
-        selected = context.selected_objects
-        if len(selected) < 2 or len(selected) > 400:
+        if context.mode not in {'OBJECT', 'POSE'}:
+            cls.poll_message_set("Use Object Mode or Pose Mode")
             return False
-        has_weapon = has_other = False
-        for obj in selected:
-            if weapon_root(obj) is not None:
-                has_weapon = True
-            else:
-                has_other = True
-            if has_weapon and has_other:
-                return True
-        return False
+        return any(selection.candidates(context))
+
+    def invoke(self, context, event):
+        weapons, agents = selection.candidates(context, scene_fallback=True)
+        if weapons and agents and (len(weapons) > 1 or len(agents) > 1):
+            self.weapon_name = sorted(weapons)[0]
+            self.agent_name = sorted(agents)[0]
+            return context.window_manager.invoke_props_dialog(self, width=350)
+        return self.execute(context)
+
+    def draw(self, context):
+        for prop in ('weapon_name', 'agent_name', 'grip_left', 'fingers'):
+            if self.properties.is_property_set(prop) or prop in ('grip_left', 'fingers'):
+                self.layout.prop(self, prop)
 
     def execute(self, context):
-        weapon, (rig, skeleton) = selected_weapon_and_character(context)
+        weapons, agents = selection.candidates(context, scene_fallback=True)
+        weapon = selection.unique(weapons, self.weapon_name if self.properties.is_property_set('weapon_name') else '')
+        rig, skeleton = selection.unique(agents, self.agent_name if self.properties.is_property_set('agent_name') else '',
+                                         (None, None))
         if weapon is None or skeleton is None:
-            self.report({'WARNING'}, "Select a weapon and a CS2 character.")
+            self.report({'WARNING'}, "Select one world weapon or knife and one CS2 agent.")
             return {'CANCELLED'}
         try:
             grip = attach_weapon(context, weapon, rig, skeleton, self.grip_left and two_hands_wanted(context), self.fingers)
         except Exception as exc:  # noqa: BLE001
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
+        selection.select(context, rig, context.mode == 'POSE')
         self.report({'INFO'}, f"{grip.skel_name} in the hands of {skeleton.name} (grip from {os.path.basename(grip.clip_path).split('.vnmclip')[0]}).")
         return {'FINISHED'}
 
@@ -2866,17 +2968,11 @@ class CS2_OT_weapon_detach(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        weapon = weapon_root(context.active_object)
-        if weapon is not None and weapon.get(WEAPON_KEY):
-            return True
-        rig, skeleton = find_character(context)
-        return skeleton is not None and bool(held_weapons(skeleton))
+        return bool(held_weapons(held_character(context)[1]))
 
     def execute(self, context):
-        weapon = weapon_root(context.active_object)
-        rig, skeleton = find_character(context)
-        weapons = [weapon] if weapon is not None and weapon.get(WEAPON_KEY) else held_weapons(skeleton)
-        for w in weapons:
+        rig, skeleton = held_character(context)
+        for w in held_weapons(skeleton):
             detach_weapon(context, w, rig, skeleton)
         return {'FINISHED'}
 
@@ -2889,11 +2985,10 @@ class CS2_OT_weapon_reset_grip(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        rig, skeleton = find_character(context)
-        return skeleton is not None and bool(held_weapons(skeleton))
+        return bool(held_weapons(held_character(context)[1]))
 
     def execute(self, context):
-        rig, skeleton = find_character(context)
+        rig, skeleton = held_character(context)
         for w in held_weapons(skeleton):
             put_hands_on_weapon(context, w, rig, skeleton, weapon_grip_for(w), grip_left=two_hands_wanted(context))
         return {'FINISHED'}

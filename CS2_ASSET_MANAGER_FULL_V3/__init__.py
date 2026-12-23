@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 3, 3),
+    "version": (3, 3, 4),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -48,9 +48,8 @@ def import_gltf(filepath, *, bone_heuristic='TEMPERANCE', agent=False):
       (different bone orientations), so it is passed explicitly.
     - 5.0 adds an icosphere bone shape and a "glTF_not_exported" collection,
       3.3 did not.
-    - 3.3 always linked the imported objects to the Scene Collection, 5.0 uses the
-      active collection; the weapon/knife import unlinks them from the Scene
-      Collection, so the active collection is switched to it for the import.
+    - 3.3 always linked the imported objects to the Scene Collection. Switch
+      to it for the import because 5.0 uses the active collection.
     """
     game = game_assets.is_game_path(filepath)
     if game and game_assets.append_cached(filepath, bone_heuristic):
@@ -1463,31 +1462,86 @@ def get_weapon_file_path(weapon_id, *, source=None):
 
 def remember_character(context):
     """Skeleton of the character selected before an import (the import changes the selection)."""
-    if context.active_object is None:
-        return ""
-    rig, skeleton = cs2_anim.find_character(context)
+    rig, skeleton = cs2_anim.selection.character(context)
     return skeleton.name if skeleton is not None else ""
 
 
-def drop_weapon_skeletons(context, imported_names):
-    """Weapon models come with a first-person arm skeleton: replace it by an empty."""
-    for n in imported_names:
-        obj = bpy.data.objects.get(n)
-        if cs2_anim.is_weapon_armature(obj):
-            cs2_anim.strip_weapon_armature(context, obj)
+def world_item_dialog(operator, context):
+    operator.character = remember_character(context)
+    if not operator.character:
+        # A prop import stays a prop unless the user explicitly picks an agent.
+        agents = cs2_anim.selection.candidates(context, scene_fallback=True)[1]
+        if agents:
+            operator.agent_name = sorted(agents)[0]
+            operator.attach_to_character = False
+    return context.window_manager.invoke_props_dialog(operator)
 
 
-def put_in_hands(operator, context, imported_names, character_name):
-    skeleton = bpy.data.objects.get(character_name) if character_name else None
-    weapon = next((bpy.data.objects[n] for n in imported_names
-                   if n in bpy.data.objects and cs2_anim.weapon_root(bpy.data.objects[n]) is bpy.data.objects[n]), None)
-    if skeleton is None or weapon is None:
-        return
-    rig, skeleton = cs2_anim.find_character(context, skeleton)
-    try:
-        cs2_anim.attach_weapon(context, weapon, rig, skeleton, grip_left=cs2_anim.two_hands_wanted(context))
-    except Exception as exc:  # the import itself is done, only the grip failed
-        operator.report({'WARNING'}, f"Imported, but not put in hands: {exc}")
+def draw_world_target(operator):
+    chooser = operator.properties.is_property_set("agent_name")
+    if operator.character or chooser:
+        operator.layout.prop(operator, "attach_to_character", text="Put in Hands")
+    if chooser and operator.attach_to_character:
+        operator.layout.prop(operator, "agent_name")
+
+
+def import_world_item(operator, context, path, *, knife=False):
+    """Keep the original target through glTF import, cached append and armature removal."""
+    from . import cs2_skins
+    if context.mode not in {'OBJECT', 'POSE'}:
+        raise ValueError("Use Object Mode or Pose Mode to import a weapon")
+    target = operator.character if operator.properties.is_property_set("character") else remember_character(context)
+    if operator.attach_to_character and operator.properties.is_property_set("agent_name"):
+        target = operator.agent_name
+        if not target:
+            raise ValueError("Choose an available agent")
+    rig, skeleton = (None, None)
+    if operator.attach_to_character and target:
+        obj = context.scene.objects.get(target)
+        if obj:
+            rig, skeleton = cs2_anim.find_character(context, obj)
+        if not skeleton:
+            raise ValueError("The selected character is no longer available")
+    pose = context.mode == 'POSE'
+    if pose:
+        bpy.ops.object.mode_set(mode='OBJECT')
+    before = set(bpy.data.objects)
+    cleanup = operator.remove_knifes_animations_bool if knife else operator.remove_weapons_animations_bool
+    actions = set(bpy.data.actions) if cleanup else None
+    import_gltf(path)
+    imported = set(bpy.data.objects) - before
+    move_to_cursor(context, imported)
+    arm = next((obj for obj in imported if cs2_anim.is_weapon_armature(obj)), None)
+    if not arm:
+        operator.report({'WARNING'}, "Imported model has no weapon skeleton")
+        return {'FINISHED'}
+    cs2_anim.remember_mount(arm, path, context)
+    if operator.remove_nla_and_keyframes:
+        arm.animation_data_clear()
+    if cleanup:
+        for action in set(bpy.data.actions) - actions:
+            if action_name_contains(action, 'weapons'):
+                bpy.data.actions.remove(action)
+    if operator.keep_skeleton:
+        arm['cs2_keep_skeleton'] = True
+        root = arm
+    else:
+        root = cs2_anim.strip_weapon_armature(context, arm)
+    hd, legacy = cs2_skins.skin_meshes(root)
+    targets = (legacy if not knife and operator.initial_model == 'LEGACY' else hd) or hd or legacy
+    cs2_skins._show_model(hd, legacy, targets)
+    context.view_layer.update()
+    if skeleton:
+        try:
+            cs2_anim.attach_weapon(context, root, rig, skeleton,
+                                   grip_left=cs2_anim.two_hands_wanted(context))
+        except Exception as exc:
+            operator.report({'WARNING'}, f"Imported, but not put in hands: {exc}")
+        else:
+            cs2_anim.selection.select(context, rig, pose)
+            return {'FINISHED'}
+    cs2_anim.selection.select(context, next((o for o in targets if o.visible_get()), root))
+    return {'FINISHED'}
 
 
 class AM_OT_WeaponSelect(bpy.types.Operator):
@@ -1508,13 +1562,13 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
     )
     remove_weapons_animations_bool: bpy.props.BoolProperty(
         name="Remove Weapons Animations",
-        description="Remove all animations with 'weapons' in the name from the scene",
+        description="Remove weapon actions created by this import",
         default=False
     )
     attach_to_character: bpy.props.BoolProperty(
         name="Put In Hands Of Selected Character",
         description="Right hand on the grip, left hand on the weapon, like in the game",
-        default=True
+        default=True, options={'SKIP_SAVE'}
     )
     keep_skeleton: bpy.props.BoolProperty(
         name="Keep Weapon Skeleton",
@@ -1523,87 +1577,20 @@ class AM_OT_WeaponSelect(bpy.types.Operator):
         default=False
     )
     character: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    agent_name: bpy.props.EnumProperty(name="Agent", items=cs2_anim.selection.agent_items, options={'SKIP_SAVE'})
 
     def draw(self, context):
         self.layout.prop(self, "initial_model", expand=True)
         for prop in ("remove_nla_and_keyframes", "remove_weapons_animations_bool", "keep_skeleton"):
             self.layout.prop(self, prop)
-        if self.character:
-            self.layout.prop(self, "attach_to_character")
+        draw_world_target(self)
 
     def invoke(self, context, event):
-        self.character = remember_character(context)
-        return context.window_manager.invoke_props_dialog(self)
-
-    def _import(self, context):
-        weapon_id = context.scene.weapon_enum
-        file_path = get_weapon_file_path(weapon_id)
-        if file_path:
-            self.character = remember_character(context)
-            import_gltf(file_path)
-            move_to_cursor(context, context.selected_objects)
-            temp_collection = bpy.data.collections.new(name="temp_weapon")
-            context.scene.collection.children.link(temp_collection)
-            for obj in context.selected_objects:
-                context.scene.collection.objects.unlink(obj)
-                temp_collection.objects.link(obj)
-                if obj.type == 'ARMATURE':
-                    obj[cs2_anim.MODEL_PATH_KEY] = file_path
-
-            bpy.ops.object.select_all(action='DESELECT')
-            
-            return temp_collection
-        else:
-            raise ValueError("File path for selected weapon not found.")
-
-    def remove_weapons_animations(self, context):
-       for action in list(bpy.data.actions):
-          if action_name_contains(action, 'weapons'):
-             bpy.data.actions.remove(action)
-             
+        return world_item_dialog(self, context)
 
     @game_assets.deferred
     def execute(self, context):
-        temp_collection = self._import(context)
-        if temp_collection:
-            if self.remove_nla_and_keyframes:
-                self.clean_armature(context, temp_collection)
-            if self.remove_weapons_animations_bool:
-                self.remove_weapons_animations(context)
-
-            imported = [obj.name for obj in temp_collection.objects]
-            for obj in list(temp_collection.objects):
-                temp_collection.objects.unlink(obj)
-                context.scene.collection.objects.link(obj)
-            bpy.data.collections.remove(temp_collection)
-            if not self.keep_skeleton:
-                drop_weapon_skeletons(context, imported)
-            from . import cs2_skins
-            for name in imported:
-                root = bpy.data.objects.get(name)
-                if root and cs2_anim.weapon_root(root) == root:
-                    hd, legacy = cs2_skins.skin_meshes(root)
-                    targets = (legacy if self.initial_model == 'LEGACY' else hd) or hd or legacy
-                    cs2_skins._show_model(hd, legacy, targets)
-                    if targets and not (self.attach_to_character and self.character):
-                        context.view_layer.update()
-                        targets[0].select_set(True)
-                        context.view_layer.objects.active = targets[0]
-                    break
-            if self.attach_to_character:
-                put_in_hands(self, context, imported, self.character)
-
-        return {'FINISHED'}
-
-    def clean_armature(self, context, collection):
-        for obj in collection.objects:
-            if obj.type == 'ARMATURE' and obj.animation_data:
-                nla_tracks = obj.animation_data.nla_tracks
-                for track in nla_tracks:
-                    nla_tracks.remove(track)
-                if obj.animation_data.action:
-                    bpy.data.actions.remove(obj.animation_data.action, do_unlink=True)
-                    obj.animation_data.action = None
+        return import_world_item(self, context, get_weapon_file_path(context.scene.weapon_enum))
 
 
 
@@ -1697,13 +1684,13 @@ class AM_OT_knifeSelect(bpy.types.Operator):
     )
     remove_knifes_animations_bool: bpy.props.BoolProperty(
         name="Remove Knife Animations",
-        description="Remove all animations with 'Weapons' in their name from the scene",
+        description="Remove knife actions created by this import",
         default=False
     )
     attach_to_character: bpy.props.BoolProperty(
         name="Put In Hand Of Selected Character",
         description="Knife in the right hand like in the game",
-        default=True
+        default=True, options={'SKIP_SAVE'}
     )
     keep_skeleton: bpy.props.BoolProperty(
         name="Keep Weapon Skeleton",
@@ -1712,73 +1699,19 @@ class AM_OT_knifeSelect(bpy.types.Operator):
         default=False
     )
     character: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    agent_name: bpy.props.EnumProperty(name="Agent", items=cs2_anim.selection.agent_items, options={'SKIP_SAVE'})
 
     def draw(self, context):
         for prop in ("remove_nla_and_keyframes", "remove_knifes_animations_bool", "keep_skeleton"):
             self.layout.prop(self, prop)
-        if self.character:
-            self.layout.prop(self, "attach_to_character")
+        draw_world_target(self)
 
     def invoke(self, context, event):
-        self.character = remember_character(context)
-        return context.window_manager.invoke_props_dialog(self)
-
-    def _import(self, context):
-        knife_id = context.scene.knife_enum
-        file_path = get_knife_file_path(knife_id)
-        if file_path:
-            self.character = remember_character(context)
-            import_gltf(file_path)
-            move_to_cursor(context, context.selected_objects)
-            temp_collection = bpy.data.collections.new(name="temp_knife")
-            context.scene.collection.children.link(temp_collection)
-            for obj in context.selected_objects:
-                context.scene.collection.objects.unlink(obj)
-                temp_collection.objects.link(obj)
-                if obj.type == 'ARMATURE':
-                    obj[cs2_anim.MODEL_PATH_KEY] = file_path
-            
-            bpy.ops.object.select_all(action='DESELECT')
-            
-            return temp_collection
-        else:
-            raise ValueError("File path for selected knife not found.")
-
-    def remove_knifes_animations(self, context):
-       for action in list(bpy.data.actions):
-          if action_name_contains(action, 'weapons'):
-             bpy.data.actions.remove(action)
-             
-    def clean_armature(self, context, collection):
-        for obj in collection.objects:
-            if obj.type == 'ARMATURE' and obj.animation_data:
-                nla_tracks = obj.animation_data.nla_tracks
-                for track in nla_tracks:
-                    nla_tracks.remove(track)
-                if obj.animation_data.action:
-                    bpy.data.actions.remove(obj.animation_data.action, do_unlink=True)
-                    obj.animation_data.action = None
+        return world_item_dialog(self, context)
 
     @game_assets.deferred
     def execute(self, context):
-        temp_collection = self._import(context)
-        if temp_collection:
-            if self.remove_nla_and_keyframes:
-                self.clean_armature(context, temp_collection)
-            if self.remove_knifes_animations_bool:
-                self.remove_knifes_animations(context)
-
-            imported = [obj.name for obj in temp_collection.objects]
-            for obj in list(temp_collection.objects):
-                temp_collection.objects.unlink(obj)
-                context.scene.collection.objects.link(obj)
-            bpy.data.collections.remove(temp_collection)
-            if not self.keep_skeleton:
-                drop_weapon_skeletons(context, imported)
-            if self.attach_to_character:
-                put_in_hands(self, context, imported, self.character)
-
-        return {'FINISHED'}
+        return import_world_item(self, context, get_knife_file_path(context.scene.knife_enum), knife=True)
 
 ################################################################################################################################################################################################################################   
 ################################################################################################################################################################################################################################
@@ -2894,6 +2827,15 @@ class OBJECT_OT_cs2_duplicate_character(bpy.types.Operator):
             return {'CANCELLED'}
         copy_skel = copies.get(skeleton.name)
         if copy_skel:
+            # Old .blend files stored pair links as names. Blender remaps ID
+            # references during duplication, but it cannot remap those strings.
+            for weapon in cs2_anim.held_weapons(skeleton):
+                duplicate = copies.get(weapon.name)
+                left = cs2_anim.left_gun_root(weapon)
+                if duplicate and left and left.name in copies:
+                    cs2_anim.link_pair(duplicate, copies[left.name])
+                elif duplicate and weapon.get(cs2_anim.LEFT_GUN_EMPTY_KEY) in copies:
+                    duplicate[cs2_anim.LEFT_GUN_EMPTY_KEY] = copies[weapon[cs2_anim.LEFT_GUN_EMPTY_KEY]].name
             for obj in copies.values():
                 if obj.get(cs2_face.cs2_teeth.TUNED):
                     cs2_face.cs2_teeth.personal_enamel(obj,copy_skel)
