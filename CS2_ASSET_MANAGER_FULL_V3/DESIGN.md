@@ -73,6 +73,11 @@ In Placement, follow Offset Z with three native Rotation X/Y/Z angle rows
 before Mirror. Use the same axis lines as Offset (right, depth, up).
 One per-instance Unlock Limits toggle above Placement covers both Placement
 and Motion. Use draggable numeric fields for signed values.
+Place Change Gloves under Duplicate Character. The selection identifies the agent;
+disable the button without a separate glove mesh. After equipping, use the finish
+label and an adjacent restore arrow. Keep the active agent's name in the gallery
+header and exclude first-person hands. In the Gloves equipment tab, Equip uses
+the pictured world model; Import adds a separate object.
 Gloves use the existing skins window before and after import, with family filters,
 search, active selection outline and square Cycles thumbnails. Use the existing
 browser colors and 8-unit gutters. Size glove tiles to fill the window at roughly

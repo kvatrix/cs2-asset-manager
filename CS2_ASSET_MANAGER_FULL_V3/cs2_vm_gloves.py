@@ -10,6 +10,7 @@ from . import cs2_anim, cs2_skins, game_assets
 
 
 _LIBRARY = "CS2_MultiRig_V2.blend"
+_templates = {}
 _FAMILIES = {
     'glove_bloodhound': "Bloodhound",
     'glove_brokenfang': "Broken Fang",
@@ -75,7 +76,7 @@ def _label(family, name):
     return _PLAIN.get(family, _category(family) + " Default")
 
 
-def gallery():
+def gallery(*, world=False):
     """Only read the library directory here; load shaders on selection."""
     entries, icons = [], {}
     names = []
@@ -83,7 +84,7 @@ def gallery():
     if library:
         with bpy.data.libraries.load(library) as (src, _):
             names = sorted(src.materials)
-    for family in [*_PLAIN, *_FAMILIES, *_HARD_KNUCKLE]:
+    for family in (_FAMILIES if world else [*_PLAIN, *_FAMILIES, *_HARD_KNUCKLE]):
         finishes = [n for n in names if _compatible(family, n)] if family in _FAMILIES else []
         for name in ['', *finishes]:
             key = family + ':' + name
@@ -117,11 +118,17 @@ def _material(glove_id, name):
     library = finish_library()
     if not library:
         raise ValueError("Choose default gloves or set the local MultiRig library in Preferences")
-    with bpy.data.libraries.load(library, link=False, reuse_local_id=True) as (src, dst):
-        if name not in src.materials:
-            raise ValueError(f"Skin missing from {_LIBRARY}: {name}")
-        dst.materials = [name]
-    mat = dst.materials[0]
+    # Browsing back to a finish should not reopen the whole .blend library.
+    # Keep only IDs: undo, file loads and orphan cleanup can free the material.
+    key = (library, Path(library).stat().st_mtime_ns, name)
+    saved, uid = _templates.get(key, ('', 0))
+    mat = bpy.data.materials.get(saved)
+    if not mat or mat.session_uid != uid or mat.users:
+        with bpy.data.libraries.load(library, link=False, reuse_local_id=True) as (src, dst):
+            if name not in src.materials:
+                raise ValueError(f"Skin missing from {_LIBRARY}: {name}")
+            dst.materials = [name]
+        mat = dst.materials[0]
     if not mat or not mat.node_tree:
         raise ValueError(f"Could not load {name}")
     for node in mat.node_tree.nodes:
@@ -129,6 +136,8 @@ def _material(glove_id, name):
             image = node.image
             if not image or not (image.packed_file or Path(image.filepath_from_user()).is_file()):
                 raise ValueError(f"Missing texture: {image.filepath if image else node.name}")
+    if glove_id in _FAMILIES:
+        _templates[key] = (mat.name, mat.session_uid)
     return mat
 
 
@@ -433,6 +442,11 @@ def draw(layout, context, mesh, glove_id):
                  text=f"Gloves: {_label(glove_id, name)}", icon='FILE_IMAGE')
     if name and mesh:
         _button(row, mesh.name, glove_id, "", "", 'X')
+        draw_settings(layout, context, mesh, glove_id)
+
+
+def draw_settings(layout, context, mesh, glove_id):
+    if mesh.cs2_vm_glove_skin:
         targets = _finish_slots(mesh)
         if targets and glove_id in _FAMILIES:
             group, pattern, damage = _controls(targets[0].material)
@@ -465,6 +479,7 @@ def register():
 
 
 def unregister():
+    _templates.clear()
     del bpy.types.Object.cs2_vm_glove_wear
     del bpy.types.Object.cs2_vm_glove_seed
     del bpy.types.Object.cs2_vm_glove_skin

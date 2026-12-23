@@ -27,6 +27,7 @@ from .cod_anim import SECTION as BO2, MW2_SECTION as MW2
 SECTIONS = (("CS2", "Counter-Strike 2"), ("BO2", "Black Ops 2"), ("MW2", "Modern Warfare 2"))
 SKIN_PREFIX = "skin:"
 GLOVES = "viewmodel_gloves"
+AGENT_GLOVES = "agent_gloves"
 SLEEVES = "viewmodel_sleeves"
 STICKERS = "weapon_stickers"
 MODEL_TABS = ("CS2 · New", "CS:GO · Legacy")
@@ -408,6 +409,7 @@ class Browser:
         self.skin_icons = {}         # kit -> cached icon file
         self.picker_scene = 0
         self.picker_vm = None
+        self.picker_agent = None
         self.picker_window = 0
         self.grid_height = 0
         self.icon_want = []
@@ -421,7 +423,7 @@ class Browser:
     # -- data
     @property
     def wearable(self):
-        return self.section == "SKINS" and self.skin_class in {GLOVES, SLEEVES, STICKERS}
+        return self.section == "SKINS" and self.skin_class in {GLOVES, AGENT_GLOVES, SLEEVES, STICKERS}
 
     def section_entries(self):
         if self.section == "SKINS":
@@ -613,6 +615,8 @@ def draw_browser():
     if b.section == "SKINS":
         skeleton, label = None, ""
         target = "" if b.wearable else "→ " + b.skin_weapon.split('/')[-1].split('.vmdl')[0]
+        if b.skin_class == AGENT_GLOVES:
+            target = "→ " + b.picker_agent[0].split('/')[-1].replace('.vmdl_c', '')
     else:
         skeleton, label = _character_label()
         target = "→ " + label if label else "Select a character in the 3D view"
@@ -699,6 +703,11 @@ def draw_browser():
         owner = bpy.data.objects.get(b.skin_weapon)
         item = cs2_stickers.selected(owner) if owner else None
         applied = SKIN_PREFIX + item.key if item else ""
+    elif b.skin_class == AGENT_GLOVES and b.wearable:
+        from . import cs2_agent_gloves
+        owner = bpy.data.objects.get(b.picker_agent[0])
+        if owner and owner.session_uid == b.picker_agent[1]:
+            applied = SKIN_PREFIX + cs2_agent_gloves.current_key(owner)
     elif b.wearable:
         from . import cs2_vm_gloves
         scene = next((sc for sc in bpy.data.scenes if sc.session_uid == b.picker_scene), None)
@@ -1197,16 +1206,17 @@ def open_stickers(context, owner, catalog):
     return open_wearable(context, STICKERS, sorted(entries, key=lambda e: e[1].casefold()), {})
 
 
-def open_wearable(context, kind, entries, icons):
+def open_wearable(context, kind, entries, icons, *, agent=None):
     """Same window, GPU cache, search and selection behavior as weapon skins."""
     b = _browser
     b.picker_window = context.window.as_pointer()
     b.picker_scene = context.scene.session_uid
     vm = slots.active(context.scene)
     b.picker_vm = (vm.path_from_id(), vm.root.session_uid if vm.root else 0)
+    b.picker_agent = (agent.name, agent.session_uid) if agent else None
     b.skin_class = kind
     b.skin_models.clear()
-    b.skin_title = {SLEEVES: "Sleeves", GLOVES: "Gloves", STICKERS: "Stickers"}[kind]
+    b.skin_title = {SLEEVES: "Sleeves", GLOVES: "Gloves", AGENT_GLOVES: "Agent Gloves", STICKERS: "Stickers"}[kind]
     b.skin_entries = [(SKIN_PREFIX + key, title, family) for key, title, family in entries]
     b.skin_categories = list(dict.fromkeys(row[2] for row in entries))
     b.skin_icons, b.icon_want = icons, []
@@ -1267,6 +1277,12 @@ def _apply_pending():
                 b.message, b.message_time = "Reopen Stickers for this model", time.time()
                 _redraw_browser()
                 return None
+        elif b.skin_class == AGENT_GLOVES:
+            owner = win.scene.objects.get(b.picker_agent[0])
+            if not owner or owner.session_uid != b.picker_agent[1]:
+                b.message, b.message_time = "Reopen Gloves for this agent", time.time()
+                _redraw_browser()
+                return None
         elif b.picker_vm != (vm.path_from_id(), vm.root.session_uid if vm.root else 0):
             b.message, b.message_time = f"Reopen {b.skin_title} for this Viewmodel", time.time()
             _redraw_browser()
@@ -1288,9 +1304,13 @@ def _apply_pending():
                                                      key=path[len(SKIN_PREFIX):])
                 elif b.skin_class == SLEEVES:
                     result = bpy.ops.cs2_vm.sleeves('EXEC_DEFAULT', key=family)
+                elif b.skin_class == AGENT_GLOVES:
+                    result = bpy.ops.am.equip_gloves('EXEC_DEFAULT', target=owner.name,
+                                                      glove_id=family, skin=name)
                 else:
                     result = bpy.ops.cs2_vm.select_gloves('EXEC_DEFAULT', glove_id=family, skin=name)
                 b.message = ("Preparing model…" if 'RUNNING_MODAL' in result else
+                             "Not applied" if 'CANCELLED' in result else
                              next((e[1] for e in b.skin_entries if e[0] == path), name))
             except RuntimeError as exc:
                 b.message = str(exc).splitlines()[-1]

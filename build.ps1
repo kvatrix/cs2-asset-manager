@@ -26,7 +26,7 @@ if ($files -match 'addon_prefs|__pycache__|\.pyc$|\.log$|\.blend1$') {throw 'Une
 if ($files -match '/animation_packs/|\.(zip|vnmclip_c|vsnd_c)$') {throw 'Local animation packs cannot be distributed'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if ($files -match '\.(vmdl_c|vmat_c|vtex_c)$|/portrait\.png$') {throw 'Local agent assets cannot be distributed'}
-$target = Join-Path $dist 'CS2_Asset_Manager_3.3.4_Windows_x64.zip'
+$target = Join-Path $dist 'CS2_Asset_Manager_3.3.5_Windows_x64.zip'
 $part = "$target.$([guid]::NewGuid()).part"
 $zip = [IO.Compression.ZipFile]::Open($part,'Create')
 try {

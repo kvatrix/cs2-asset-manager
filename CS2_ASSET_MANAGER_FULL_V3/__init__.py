@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 3, 4),
+    "version": (3, 3, 5),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -33,6 +33,7 @@ from . import cs2_vm_settings
 from . import cs2_update
 from . import game_assets
 from . import cs2_legacy_agents
+from . import cs2_agent_gloves
 
 ADDON_NAME = __name__.partition('.')[0]
 
@@ -331,6 +332,7 @@ class PreviewsExamplePanel(bpy.types.Panel):
         button_row = asset_selection_box.row()
         button_row.scale_y = 1.2
         button_row.operator("object.cs2_duplicate_character", text="Duplicate Character", icon='DUPLICATE')
+        cs2_agent_gloves.draw(asset_selection_box, context)
         eyes_row = asset_selection_box.row(align=True)
         eyes_row.scale_y = 1.2
         eyes_row.prop(wm, "cs2_eye_color", text="")
@@ -431,11 +433,12 @@ def draw_equipment(layout, context):
         title, op = item_title(equipment_gloves, scene.gloves_enum), AM_OT_GLOVE_Select.bl_idname
     row = box.row(align=True)
     row.scale_y = 1.3
-    row.operator(op, text=f"Import {title}" if title else "Import", icon='IMPORT')
     if tab == 'GLOVE':
         if scene.gloves_enum not in view_hands:
-            row.operator(OBJECT_OT_connect_mesh_to_armature.bl_idname, text="Change Glove", icon='MOD_ARMATURE')
+            row.operator("am.equip_gloves", text="Equip", icon='HAND').glove_id = scene.gloves_enum
+        row.operator(op, text="Import", icon='IMPORT')
         return
+    row.operator(op, text=f"Import {title}" if title else "Import", icon='IMPORT')
     if title and not cs2_vm_slots.active(scene).root:
         box.operator("cs2_vm.import_model", text="Import Viewmodel", icon='CAMERA_DATA').from_picker = True
     hands = box.column(align=True)
@@ -1060,50 +1063,14 @@ class OBJECT_OT_connect_mesh_to_armature(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        if len(context.selected_objects) == 2:
-            types = {obj.type for obj in context.selected_objects}
-            return 'ARMATURE' in types and 'MESH' in types
-        return False
+        return cs2_agent_gloves.manual_pair(context) is not None
 
     def execute(self, context):
-        selected_objects = context.selected_objects
-        armature = None
-        mesh = None
-        
-        for obj in selected_objects:
-            if obj.type == 'ARMATURE':
-                armature = obj
-            elif obj.type == 'MESH':
-                mesh = obj
-        
-        if not armature or not mesh:
-            self.report({'ERROR'}, "Must select exactly one armature and one mesh.")
+        try:
+            cs2_agent_gloves.equip_manual(context)
+        except (ValueError, RuntimeError) as exc:
+            self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-
-        excluded_meshes = {child for child in armature.children if "defusekit" in child.name.lower()}
-        eligible_meshes = [child for child in armature.children if child not in excluded_meshes and child.type == 'MESH']
-        
-        if eligible_meshes:
-            least_faces_obj = min(eligible_meshes, key=lambda x: len(x.data.polygons), default=None)
-            if least_faces_obj:
-                bpy.data.objects.remove(least_faces_obj, do_unlink=True)
-
-        mesh.location = armature.location
-        mesh.rotation_euler = armature.rotation_euler
-
-        mesh.select_set(True)
-        context.view_layer.objects.active = armature
-        bpy.ops.object.parent_set(type='ARMATURE', keep_transform=True)
-
-        for modifier in mesh.modifiers:
-            if modifier.type == 'ARMATURE':
-                mesh.modifiers.remove(modifier)
-
-        armature_mod = mesh.modifiers.new(name="Armature", type='ARMATURE')
-        armature_mod.object = armature
-        mesh.select_set(False)
-        armature.select_set(False)
-
         return {'FINISHED'}
 
 
@@ -1802,7 +1769,7 @@ def body_meshes(context, skeleton):
 
 
 def is_glove_mesh(obj):
-    return "glove" in obj.name.lower()
+    return cs2_agent_gloves.is_glove(obj)
 
 
 def replace_agent(context, obj, agent_id, keep_gloves=True):
@@ -3871,7 +3838,9 @@ def register():
     if any(getattr(sys.modules.get(m), "__addon_enabled__", False) for m in
            ("CS2_ASSET_MANAGER_FULL", "CS2_ASSET_MANAGER_FULL_V2")):
         raise RuntimeError("Disable CS2 Asset Manager V1/V2 before enabling V3.")
-    game_assets.bind_operators(sys.modules[__name__], cs2_viewmodel, cs2_viewmodel.gloves, cs2_vm_settings)
+    game_assets.bind_operators(sys.modules[__name__], cs2_viewmodel, cs2_viewmodel.gloves, cs2_vm_settings,
+                               cs2_agent_gloves)
+    cs2_agent_gloves.register()
     _prior_equipment.clear()
     for name, prop in _equipment_props.items():
         old = vars(bpy.types.Scene).get(name)
@@ -3955,6 +3924,7 @@ def unregister():
         bpy.app.timers.unregister(auto_detect_paths)
     cs2_update.unregister()
     game_assets.shutdown()
+    cs2_agent_gloves.unregister()
     bpy.utils.unregister_class(cs2_maza.CS2VM_OT_maza)
     cs2_vm_settings.unregister()
     cs2_vm_slots.unregister()
