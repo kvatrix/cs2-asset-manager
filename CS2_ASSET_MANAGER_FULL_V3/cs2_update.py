@@ -112,13 +112,13 @@ def _activate(root, staged):
 
 
 def _busy():
-    from . import cs2_browser as browser, cs2_sticker_editor as editor, game_assets
+    from . import cs2_browser as browser, cs2_sticker_editor as editor, game_assets, cs2_legacy_agents
     if browser._browser.handler is not None:
         return "Close the asset browser"
     if any(w.as_pointer() in editor._editors for w in bpy.context.window_manager.windows):
         return "Close the Sticker Editor"
     processes = [browser._job['proc'], browser._index_job['proc'], *game_assets._jobs.values()]
-    if game_assets._waiting or any(p and p.poll() is None for p in processes):
+    if cs2_legacy_agents.busy() or game_assets._waiting or any(p and p.poll() is None for p in processes):
         return "Waiting for asset jobs"
     wm = bpy.context.window_manager
     if wm.is_interface_locked or bpy.app.is_job_running('RENDER'):

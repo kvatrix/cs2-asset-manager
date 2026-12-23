@@ -4,7 +4,7 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.3.2_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.3.2/CS2_Asset_Manager_3.3.2_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.3.3_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.3.3/CS2_Asset_Manager_3.3.3_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager → Asset Manager V3 → Setup**. В отдельном окне выбери источник, укажи пути и нажми **Save Preferences**.
@@ -15,9 +15,13 @@
 |---|---|
 | **Auto** | Сначала локальная папка, затем CS2. Для Viewmodel выбирается целиком совместимый комплект. |
 | **Game** | Установленная CS2. Запускать игру и распаковывать архивы вручную не нужно. |
-| **Local** | Только локальные glTF и GLB, как в V2. |
+| **Local** | Локальные glTF, GLB и перенесённые в CS2 агенты CS:GO. |
 
 Аддон ищет CS2 в библиотеках Steam. Если поиск не сработал, укажи папку `game/csgo` с `pak01_dir.vpk` в **CS2 Game Folder**. Для сохранения путей нажми **Save Preferences**.
+
+**Агенты CS:GO.** В **Auto** или **Local** укажи в **Setup → CS:GO Agents** папку `cycles/legacy`, внутри которой находятся `materials` и папки вида `ctm_gign/ctm_gign.vmdl_c` или `tm_pirate/tm_pirate.vmdl_c`. Сохрани структуру `cycles/legacy`: на неё ссылаются материалы. Нажми **Save Preferences**. Кнопка **Build CS:GO Previews** подготовит миниатюры и кэш в фоне. Модели и миниатюры хранятся локально и в установочный ZIP не входят.
+
+В **Select Your Agent** переключись на **CS:GO** или прокрути **All** до конца. Выбери портрет и нажми **Import Agent** либо **Replace Agent**. У Infected кисти встроены в модель, поэтому при замене на них старые перчатки снимаются.
 
 **Глаза в старых сценах.** Если белки глаз чёрные, выдели персонажа, выбери его цвет глаз и нажми **Add Eyes**. У новых агентов материал настраивается автоматически.
 

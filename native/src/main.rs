@@ -1,5 +1,6 @@
 //! One cold import per process. Blender only sees completely published directories.
 mod agent;
+mod legacy;
 mod update;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -21,24 +22,27 @@ impl Drop for Scratch {
     }
 }
 
-fn export(vpk: &Path, source: &str, kind: &str, out: &Path) -> Result<()> {
+fn export(input: &Path, source: &str, kind: &str, out: &Path) -> Result<()> {
     let exe = env::current_exe()?.with_file_name("Source2Viewer-CLI.exe");
     let mut cli = Command::new(exe);
-    cli.current_dir(out.parent().unwrap())
-        .arg("--input")
-        .arg(vpk)
-        .args([
-            "--vpk_filepath",
-            source,
-            "--quiet",
-            "--gltf_export_format",
-            "gltf",
-            "--gltf_textures_adapt",
-            "--output",
-        ])
-        .arg(out);
+    let stage = out.parent().unwrap();
+    cli.current_dir(stage).arg("--input").arg(input);
+    if kind == "legacy_agent" {
+        cli.arg("--game")
+            .arg(legacy::gameinfo(input, source, stage)?);
+    } else {
+        cli.args(["--vpk_filepath", source]);
+    }
+    cli.args([
+        "--quiet",
+        "--gltf_export_format",
+        "gltf",
+        "--gltf_textures_adapt",
+        "--output",
+    ])
+    .arg(out);
     let meshes = match kind {
-        "agent" => "thirdperson_body,thirdperson_default_gloves,defusekit",
+        "agent" | "legacy_agent" => "thirdperson_body,thirdperson_default_gloves,defusekit",
         "world_glove" => "worldmodel",
         "sleeve" => "firstperson_sleeves",
         "glove" if source.starts_with("agents/models/ctm_") => "firstperson_default_gloves_arms",
@@ -57,6 +61,9 @@ fn export(vpk: &Path, source: &str, kind: &str, out: &Path) -> Result<()> {
     let output = cli
         .output()
         .map_err(|e| format!("Source 2 Viewer CLI: {e}"))?;
+    if kind == "legacy_agent" {
+        legacy::check_dependencies(&output.stderr)?;
+    }
     if !output.status.success() || !out.is_file() {
         let err = String::from_utf8_lossy(&output.stderr);
         let detail = err
@@ -171,8 +178,8 @@ fn run() -> Result<()> {
             return update::run(version, Path::new(directory));
         }
     }
-    let [vpk, source, kind, dest, file] = &args[..] else {
-        return Err("Expected vpk, source, kind, cache entry and filename".into());
+    let [input, source, kind, dest, file] = &args[..] else {
+        return Err("Expected input, source, kind, cache entry and filename".into());
     };
     let dest = Path::new(dest);
     let root = dest.parent().ok_or("No cache root")?;
@@ -187,7 +194,7 @@ fn run() -> Result<()> {
     fs::create_dir(&stage)?;
     let _guard = Scratch(stage.clone());
     let out = single_file(&stage, &json!(file))?;
-    export(Path::new(vpk), source, kind, &out)?;
+    export(Path::new(input), source, kind, &out)?;
     let mut doc: Value = serde_json::from_slice(&fs::read(&out)?)?;
     if doc["skins"].as_array().is_none_or(Vec::is_empty)
         || doc["meshes"].as_array().is_none_or(Vec::is_empty)
@@ -202,10 +209,11 @@ fn run() -> Result<()> {
     {
         return Err("Incomplete model data".into());
     }
-    if kind == "agent" || kind == "world_glove" {
+    let is_agent = matches!(kind.as_str(), "agent" | "legacy_agent");
+    if is_agent || kind == "world_glove" {
         let mut bytes = fs::read(&buf)?;
         source_basis(&mut doc, &mut bytes)?;
-        if kind == "agent" {
+        if is_agent {
             agent::rebind(&mut doc, &mut bytes)?;
         }
         fs::write(&buf, bytes)?;
@@ -223,6 +231,9 @@ fn run() -> Result<()> {
         // across launches and combine scalar channels with four-channel masks.
         // Keep the standard glTF UV/color channels and the single color mask.
         for prim in prims.iter_mut() {
+            if kind == "legacy_agent" {
+                legacy::check_material(prim, &mats)?;
+            }
             prim["attributes"]
                 .as_object_mut()
                 .ok_or("Missing vertex data")?

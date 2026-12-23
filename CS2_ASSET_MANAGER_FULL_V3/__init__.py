@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 3, 2),
+    "version": (3, 3, 3),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -32,6 +32,7 @@ from . import cs2_vm_slots
 from . import cs2_vm_settings
 from . import cs2_update
 from . import game_assets
+from . import cs2_legacy_agents
 
 ADDON_NAME = __name__.partition('.')[0]
 
@@ -316,7 +317,13 @@ class PreviewsExamplePanel(bpy.types.Panel):
         layout.label(text="Select Your Agent", icon='COMMUNITY')
         asset_selection_box = layout.box()
 
-        asset_selection_box.template_icon_view(wm, "my_previews_enum")
+        local_agents = cs2_legacy_agents.visible()
+        if local_agents:
+            asset_selection_box.row(align=True).prop(wm, "cs2_agent_filter", expand=True)
+        asset_selection_box.template_icon_view(wm, "my_previews_enum", show_labels=local_agents,
+                                                scale_popup=7 if local_agents else 5)
+        if local_agents and wm.my_previews_enum.startswith(cs2_legacy_agents.PREFIX):
+            asset_selection_box.label(text=cs2_legacy_agents.title(wm.my_previews_enum))
 
         button_row = asset_selection_box.row()
         button_row.scale_y = 1.2  
@@ -1787,16 +1794,10 @@ def get_addon_path():
     """Returns the path of the add-on directory."""
     return os.path.dirname(__file__)
 
-def enum_previews_from_directory_items(self, context):
-    """Dynamic EnumProperty callback."""
+def _bundled_agents():
     directory = os.path.join(get_addon_path(), "images")
-    prefs = get_addon_preferences()
-    game_only = prefs and (prefs.asset_source == 'GAME' or
-                           (prefs.asset_source == 'AUTO' and not prefs.agent_base_path))
-
     if directory in preview_collections:
-        pcoll = preview_collections[directory]
-        return pcoll.game_previews if game_only else pcoll.my_previews
+        return preview_collections[directory]
 
     pcoll = bpy.utils.previews.new()
     pcoll.my_previews_dir = directory
@@ -1807,11 +1808,20 @@ def enum_previews_from_directory_items(self, context):
             if name.lower().endswith(".png"):
                 filepath = os.path.join(directory, name)
                 thumb = pcoll.load(filepath, filepath, 'IMAGE')
-                pcoll.my_previews.append((name, name, "", thumb.icon_id, i))
+                pcoll.my_previews.append((name, cs2_legacy_agents.title(name), name, thumb.icon_id, i))
 
     preview_collections[directory] = pcoll
     pcoll.game_previews = [entry for entry in pcoll.my_previews if not entry[0].startswith('tm_jumpsuit')]
-    return pcoll.game_previews if game_only else pcoll.my_previews
+    return pcoll
+
+
+def enum_previews_from_directory_items(self, context):
+    pcoll = _bundled_agents()
+    prefs = get_addon_preferences()
+    if not prefs or prefs.asset_source == 'GAME':
+        return pcoll.game_previews
+    game_base = prefs.asset_source == 'AUTO' and not prefs.agent_base_path
+    return cs2_legacy_agents.choices(self, pcoll.game_previews if game_base else pcoll.my_previews)
 
 class AM_OT_ImportAsset(bpy.types.Operator):
     """Import the selected asset."""
@@ -1837,7 +1847,8 @@ class AM_OT_ImportAsset(bpy.types.Operator):
                 armature["cs2_agent"] = agent_id
                 base = armature.matrix_world @ Matrix.Scale(context.scene.unit_settings.scale_length, 4)
                 armature[IMPORT_MATRIX_KEY] = [v for row in base for v in row]
-                setup_cs2_eyes(context, armature, wm.cs2_eye_color)
+                if not agent_id.startswith(cs2_legacy_agents.PREFIX):
+                    setup_cs2_eyes(context, armature, wm.cs2_eye_color)
             move_to_cursor(context, [o for o in bpy.data.objects if o not in objects_before])
         else:
             self.report({'WARNING'}, "File path not found.")
@@ -1891,9 +1902,13 @@ def replace_agent(context, obj, agent_id, keep_gloves=True):
         if ob is not None:
             shift = max(shift, (ob.head_local - b.head_local).length)
     # the eyes on the new agent first (its name tells its folder of eye masks), then the meshes move over
-    setup_cs2_eyes(context, new_arm, context.window_manager.cs2_eye_color)
+    if not agent_id.startswith(cs2_legacy_agents.PREFIX):
+        setup_cs2_eyes(context, new_arm, context.window_manager.cs2_eye_color)
     context.view_layer.update()
     new_meshes = [o for o in new_objs if o.type == 'MESH']
+    if agent_id.startswith(cs2_legacy_agents.PREFIX) and not any(map(is_glove_mesh, new_meshes)):
+        # Infected characters have fully modelled hands in the body mesh.
+        keep_gloves = False
     if keep_gloves and any(is_glove_mesh(o) for o in old):
         drop = [o for o in new_meshes if is_glove_mesh(o)]
         new_meshes = [o for o in new_meshes if o not in drop]
@@ -1952,7 +1967,7 @@ def replace_agent(context, obj, agent_id, keep_gloves=True):
             bpy.data.objects.remove(o)
     # a skeleton named after its model takes the new model's name (the eyes and the weapon grips read the agent
     # from it); a renamed one (the player import's "<player> (<agent>)") keeps its own
-    if "models/" in skeleton.name:
+    if "models/" in skeleton.name or skeleton.name.startswith("cycles/legacy/"):
         skeleton.name = new_name
     skeleton["cs2_agent"] = agent_id
     _forget_cached_characters()
@@ -1986,17 +2001,19 @@ class OBJECT_OT_cs2_replace_agent(bpy.types.Operator):
     def execute(self, context):
         agent_id = context.window_manager.my_previews_enum.split('.')[0]
         active = context.active_object
-        selected = list(context.selected_objects)
+        selected = [o.name for o in context.selected_objects]
+        active_name = active.name
+        rig, skeleton = character_armatures(context, active)
         count, message = replace_agent(context, active, agent_id, self.keep_gloves)
         # the selection back (the import selected the new agent; its old meshes are gone)
-        rig, skeleton = character_armatures(context, active) if active.name in bpy.data.objects else (None, None)
         for o in context.selected_objects:
             o.select_set(False)
-        for o in selected:
-            if o.name in bpy.data.objects and o.name in context.view_layer.objects:
+        for name in selected:
+            if (o := context.view_layer.objects.get(name)) is not None:
                 o.select_set(True)
-        keep = active if active.name in bpy.data.objects else (rig or skeleton)
+        keep = context.view_layer.objects.get(active_name) or rig or skeleton
         if keep is not None and keep.name in context.view_layer.objects:
+            keep.select_set(True)
             context.view_layer.objects.active = keep
         self.report({'INFO'} if count else {'WARNING'}, message)
         return {'FINISHED'} if count else {'CANCELLED'}
@@ -2004,6 +2021,10 @@ class OBJECT_OT_cs2_replace_agent(bpy.types.Operator):
 
 def get_agent_file_path(agent_id, *, source=None):
     addon_prefs = bpy.context.preferences.addons[ADDON_NAME].preferences
+    if agent_id.startswith(cs2_legacy_agents.PREFIX):
+        if (source or addon_prefs.asset_source) == 'GAME':
+            raise ValueError("CS:GO agents require Auto or Local.")
+        return cs2_legacy_agents.resolve(agent_id)
     agent_base_path = addon_prefs.agent_base_path
     mapping = {
         'ctm_diver_varianta': "ctm_diver\\ctm_diver_varianta.glb",
@@ -3645,6 +3666,9 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
     weapons_base_path: bpy.props.StringProperty(name="Decompiled Weapons Path", subtype='DIR_PATH')
     knife_base_path: bpy.props.StringProperty(name="Decompiled Knives Path", subtype='DIR_PATH')
     agent_base_path: bpy.props.StringProperty(name="Decompiled Agents Path", subtype='DIR_PATH')
+    legacy_agents_path: StringProperty(
+        name="CS:GO Agents", subtype='DIR_PATH', update=cs2_legacy_agents.changed,
+        description="Select cycles/legacy containing the agent folders and shared materials")
     pose_library_path: bpy.props.StringProperty(
         name="Pose Library Path", subtype='DIR_PATH',
         description="Folder with saved poses (empty: config/cs2_asset_manager_v3/poses of this Blender)")
@@ -3692,6 +3716,7 @@ class MyAddonPreferences(bpy.types.AddonPreferences):
                 folders.label(text=_path_report)
             for prop, label in zip(PATH_KEYS[:4], ("Gloves", "Weapons", "Knives", "Agents")):
                 folders.prop(self, prop, text=label)
+            cs2_legacy_agents.draw(folders, self)
         folders.separator()
         folders.prop(self, "pose_library_path", text="Pose Library")
         folders.prop(self, "cod_anims_path", text="Black Ops 2")
@@ -3855,6 +3880,7 @@ def save_preferences():
             "weapons_base_path": prefs.weapons_base_path,
             "knife_base_path": prefs.knife_base_path,
             "agent_base_path": prefs.agent_base_path,
+            "legacy_agents_path": prefs.legacy_agents_path,
             "pose_library_path": prefs.pose_library_path,
             "cs2_game_path": prefs.cs2_game_path,
             "cod_anims_path": prefs.cod_anims_path,
@@ -3886,6 +3912,7 @@ def load_preferences():
             addon_prefs.weapons_base_path = prefs_dict.get("weapons_base_path", addon_prefs.weapons_base_path)
             addon_prefs.knife_base_path = prefs_dict.get("knife_base_path", addon_prefs.knife_base_path)
             addon_prefs.agent_base_path = prefs_dict.get("agent_base_path", addon_prefs.agent_base_path)
+            addon_prefs.legacy_agents_path = prefs_dict.get("legacy_agents_path", addon_prefs.legacy_agents_path)
             addon_prefs.pose_library_path = prefs_dict.get("pose_library_path", addon_prefs.pose_library_path)
             addon_prefs.cs2_game_path = prefs_dict.get("cs2_game_path", addon_prefs.cs2_game_path)
             addon_prefs.cod_anims_path = prefs_dict.get("cod_anims_path", addon_prefs.cod_anims_path)
@@ -3914,6 +3941,7 @@ def register():
 
     WindowManager.my_previews_enum = EnumProperty(
         items=enum_previews_from_directory_items,
+        update=cs2_legacy_agents.selected,
     )
     #
     bpy.utils.register_class(OBJECT_OT_append_and_setup_constraints)
@@ -3931,6 +3959,7 @@ def register():
     bpy.utils.register_class(OBJECT_OT_connect_mesh_to_armature)
     bpy.utils.register_class(AM_OT_knifeSelect)
     bpy.utils.register_class(MyAddonPreferences)
+    cs2_legacy_agents.register()
     bpy.utils.register_class(MYADDON_OT_save_prefs)
     bpy.utils.register_class(MYADDON_OT_detect_paths)
     load_preferences()
@@ -3996,6 +4025,7 @@ def unregister():
             setattr(bpy.types.Scene, name, _prior_equipment[name])
     _prior_equipment.clear()
     del WindowManager.my_previews_enum
+    cs2_legacy_agents.unregister()
     pcoll = preview_collections.pop("cs2_items", None)
     if pcoll is not None:
         bpy.utils.previews.remove(pcoll)

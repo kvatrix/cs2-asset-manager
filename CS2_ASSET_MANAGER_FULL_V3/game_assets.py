@@ -125,9 +125,10 @@ def changed(settings, context):
     am = sys.modules[__package__]
     if not am._loading_prefs and hasattr(bpy.types.Scene, "cs2_vm"):
         am.cs2_viewmodel.refresh_sleeves()
-        if settings.asset_source == 'GAME' and context and context.window_manager:
+        if context and context.window_manager:
             wm = context.window_manager
-            if not wm.my_previews_enum:
+            am.cs2_legacy_agents.filter_changed(wm, context)
+            if settings.asset_source == 'GAME' and not wm.my_previews_enum:
                 wm.my_previews_enum = 'ctm_fbi.png'
         gd._vpk_cache.clear()
         gd._skel_cache.clear()
@@ -280,6 +281,11 @@ def resolve(local_path, kind, key, *, source=None):
     identity = f'VRF21.2:{schema}:{revision(vpk)}:{kind}:{key}:{resource}'
     folder = cache_dir() / 'models' / hashlib.sha256(identity.encode()).hexdigest()[:24]
     result = folder / local.with_suffix('.gltf').name
+    return convert(vpk, resource, kind, result)
+
+
+def convert(vpk, resource, kind, result):
+    folder = result.parent
     job = _jobs.get(folder)
     if job is None:
         if _valid(folder, result):
@@ -295,11 +301,11 @@ def resolve(local_path, kind, key, *, source=None):
                                creationflags=subprocess.CREATE_NO_WINDOW)
         _jobs[folder] = job
     if job.poll() is None and (_batch or not bpy.app.background):
-        raise Pending(local.stem)
+        raise Pending(result.stem)
     _, err = job.communicate()
     del _jobs[folder]
     if job.returncode or not _valid(folder, result):
-        raise ValueError(err.decode('utf8', 'replace').strip()[:250] or f'Incomplete export: {key}')
+        raise ValueError(err.decode('utf8', 'replace').strip()[:250] or f'Incomplete export: {result.stem}')
     return str(result)
 
 
@@ -328,7 +334,7 @@ def _snapshot(context):
     vm = slots.active(scene)
     p = prefs()
     return (scene.as_pointer(), context.mode, context.active_object, mode(), p.cs2_game_path,
-            p.game_cache, p.assets_root, p.agent_base_path, p.gloves_base_path,
+            p.game_cache, p.assets_root, p.agent_base_path, p.legacy_agents_path, p.gloves_base_path,
             p.weapons_base_path, p.knife_base_path, context.window_manager.my_previews_enum,
             scene.weapon_enum, scene.knife_enum, scene.gloves_enum, scene.cs2_item_tab,
             vm.path_from_id(), vm.model, vm.gloves, vm.sleeves, vm.root, vm.camera, scene.camera)
@@ -399,7 +405,7 @@ def deferred(fn):
                 timer = wm.event_timer_add(0.06, window=context.window)
                 _waiting = (timer, _snapshot(context), time.monotonic(), self.as_pointer())
                 wm.modal_handler_add(self)
-                context.workspace.status_text_set(f'Preparing {exc} from CS2   •   Esc to cancel')
+                context.workspace.status_text_set(f'Preparing {exc}   •   Esc to cancel')
                 if context.area:
                     context.area.tag_redraw()
             return {'RUNNING_MODAL'}
