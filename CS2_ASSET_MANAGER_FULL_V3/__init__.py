@@ -2,7 +2,7 @@ bl_info = {
     "name": "CS2 Asset Manager V3 - Game & Local",
     "blender": (5, 0, 0),
     "category": "Object",
-    "version": (3, 3, 5),
+    "version": (3, 3, 6),
     "author": "kvatrix",
     "description": "Import assets from installed CS2 or local folders, animate characters and viewmodels",
 }
@@ -320,10 +320,13 @@ class PreviewsExamplePanel(bpy.types.Panel):
         local_agents = cs2_legacy_agents.visible()
         if local_agents:
             asset_selection_box.row(align=True).prop(wm, "cs2_agent_filter", expand=True)
-        asset_selection_box.template_icon_view(wm, "my_previews_enum", show_labels=local_agents,
-                                                scale_popup=7 if local_agents else 5)
-        if local_agents and wm.my_previews_enum.startswith(cs2_legacy_agents.PREFIX):
-            asset_selection_box.label(text=cs2_legacy_agents.title(wm.my_previews_enum))
+        current = wm.my_previews_enum
+        items = enum_previews_from_directory_items(wm, context)
+        icon = next((item[3] for item in items if item[0] == current), None)
+        if isinstance(icon, int) and icon:
+            asset_selection_box.template_icon(icon_value=icon, scale=5)
+        asset_selection_box.operator("am.choose_agent", text=cs2_legacy_agents.title(current) or "Choose Agent",
+                                     icon='DOWNARROW_HLT')
 
         button_row = asset_selection_box.row()
         button_row.scale_y = 1.2  

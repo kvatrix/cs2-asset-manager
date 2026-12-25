@@ -12,6 +12,9 @@ Place CS:GO Agents below Agents in Auto and Local. Append local portraits
 to the existing picker with a CS:GO prefix and show the selected variant
 under its portrait. Show All / CS2 / CS:GO above the portrait only when
 local CS:GO agents are available. Keep the optional preview build and its progress in Setup.
+Use a scale-5 portrait with the agent name as a native gallery button below it.
+Reuse the square glove grid and search. Wheel and trackpad scroll the grid;
+only a portrait click commits the selection and closes the window.
 Above the source selector, align the installed version and Update on a native
 row. Repeat this row in the sidebar only during an update. Update becomes Cancel while checking,
 downloading and validating. Show one status line, wrapping errors below the row.

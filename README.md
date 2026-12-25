@@ -4,7 +4,7 @@
 
 ## Установка
 
-1. Скачай [CS2_Asset_Manager_3.3.5_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.3.5/CS2_Asset_Manager_3.3.5_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
+1. Скачай [CS2_Asset_Manager_3.3.6_Windows_x64.zip](https://github.com/kvatrix/cs2-asset-manager/releases/download/v3.3.6/CS2_Asset_Manager_3.3.6_Windows_x64.zip). В `Code → Download ZIP` нет конвертера.
 2. Отключи V1/V2 в **Edit → Preferences → Add-ons**. Удалять их не нужно. Версии используют общие свойства сцен, включай только одну.
 3. Нажми **Install from Disk**, выбери ZIP без распаковки и включи **CS2 Asset Manager V3 – Game & Local**.
 4. В 3D Viewport открой **N → CS2 Asset Manager → Asset Manager V3 → Setup**. В отдельном окне выбери источник, укажи пути и нажми **Save Preferences**.
@@ -62,6 +62,7 @@ no anims/
 
 ## Работа в сцене
 
+- **Select Your Agent** — нажми на имя под портретом. Колесо прокручивает сетку вверх и вниз, выбор сохраняется до клика по портрету. Для поиска начни вводить имя. **Esc** очищает поиск, при пустом поиске закрывает окно. Затем используй **Import Agent** или **Replace Agent**.
 - **Change Gloves** под **Duplicate Character** — выдели агента, его риг или оружие в руке и нажми на миниатюру в галерее. Перчатки меняются сразу, окно остаётся открытым для примерки. Круговая стрелка рядом с названием возвращает исходную пару. Доступны 8 моделей и ещё 72 отделки при наличии локальной `CS2_MultiRig_V2.blend`. Для просмотра отделки включи **Material Preview**.
 - Во вкладке **Gloves** нажми **Equip**, чтобы надеть базовую модель, или **Import**, чтобы добавить её отдельно. У Infected кисти встроены в тело, поэтому замена недоступна. Перчатки **Viewmodel** меняются отдельно.
 - **Оружие в руках агента.** Выдели тело, скелет или IK-контроллер в Object Mode или Pose Mode. В разделе **Weapons** или **Knives** выбери модель и нажми **Import** с включённым **Put in Hands**. Персонаж останется выделенным для следующего импорта. Если персонаж не выделен, включи **Put in Hands** и выбери его в поле **Agent**.

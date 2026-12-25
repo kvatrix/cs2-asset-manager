@@ -28,6 +28,7 @@ SECTIONS = (("CS2", "Counter-Strike 2"), ("BO2", "Black Ops 2"), ("MW2", "Modern
 SKIN_PREFIX = "skin:"
 GLOVES = "viewmodel_gloves"
 AGENT_GLOVES = "agent_gloves"
+AGENTS = "agents"
 SLEEVES = "viewmodel_sleeves"
 STICKERS = "weapon_stickers"
 MODEL_TABS = ("CS2 · New", "CS:GO · Legacy")
@@ -384,6 +385,8 @@ class Browser:
         self.section = "CS2"
         self.search = ""
         self.scroll = 0.0
+        self.reveal_agent = False
+        self.scroll_pointer = None
         self.shown = []              # entries after filter
         self.prefix = ""
         self.available = {}          # clip path -> Preview
@@ -423,7 +426,7 @@ class Browser:
     # -- data
     @property
     def wearable(self):
-        return self.section == "SKINS" and self.skin_class in {GLOVES, AGENT_GLOVES, SLEEVES, STICKERS}
+        return self.section == "SKINS" and self.skin_class in {GLOVES, AGENT_GLOVES, AGENTS, SLEEVES, STICKERS}
 
     def section_entries(self):
         if self.section == "SKINS":
@@ -449,7 +452,7 @@ class Browser:
                 text = title + " " + family
                 if model:
                     text += " " + model + (" csgo old старая старые" if model == MODEL_TABS[1] else " новая новые")
-                elif self.skin_class == STICKERS:
+                elif self.skin_class in {STICKERS, AGENTS}:
                     text += " " + path
                 text = text.lower()
                 return all(w in text for w in words)
@@ -693,12 +696,19 @@ def draw_browser():
     grid_top = y - int(4 * s)
     foot_h = int(24 * s)
     b.grid_height = max(0, grid_top - foot_h)
+    if b.skin_class == AGENTS and b.reveal_agent and b.grid_height:
+        key = SKIN_PREFIX + bpy.context.window_manager.my_previews_enum
+        index = next((i for i, row in enumerate(b.shown) if row[0] == key), 0)
+        b.scroll = max(0, (index // cols + 1) * cell_h - b.grid_height)
+        b.reveal_agent = False
     if b.wearable:
         b.scroll = min(b.scroll, max(0, math.ceil(len(b.shown) / cols) * cell_h - b.grid_height))
 
     # grid
     applied = ""
-    if b.skin_class == STICKERS and b.wearable:
+    if b.skin_class == AGENTS and b.wearable:
+        applied = SKIN_PREFIX + bpy.context.window_manager.my_previews_enum
+    elif b.skin_class == STICKERS and b.wearable:
         from . import cs2_stickers
         owner = bpy.data.objects.get(b.skin_weapon)
         item = cs2_stickers.selected(owner) if owner else None
@@ -740,6 +750,10 @@ def draw_browser():
         y0 = y1 - cell_h + pad
         if y0 > grid_top or y1 < foot_h:
             continue
+        if b.scroll_pointer is not None:
+            px, py = b.scroll_pointer
+            if x0 <= px <= x0 + thumb and max(y0, foot_h) <= py <= min(y1, grid_top):
+                b.hover = ('cell', i)
         hovered = b.hover == ('cell', i)
         _rect(x0, y0, x0 + thumb, y1, COL_HOVER if hovered else COL_CELL)
         tx0, ty0, tx1, ty1 = x0, y1 - thumb, x0 + thumb, y1
@@ -758,7 +772,7 @@ def draw_browser():
                     want.append(icon)
             elif icon is None and (not b.wearable or b.skin_class == STICKERS) and kit not in b.icon_want:
                 b.icon_want.append(kit)
-            n = 0
+            n = None if b.skin_class == AGENTS and not icon else 0
         else:
             preview = b.available.get(path)
             n = preview.frames if preview else None
@@ -839,7 +853,9 @@ def draw_browser():
         text = b.message
     elif b.hover and b.hover[0] == 'cell' and b.hover[1] < len(b.shown):
         path, name, category = b.shown[b.hover[1]]
-        if b.wearable:
+        if b.skin_class == AGENTS and b.wearable:
+            text = name
+        elif b.wearable:
             text = f"{category}   ·   {name}"
         elif path.startswith(SKIN_PREFIX):
             text = f"{name}   ·   {category}   ·   {_skin_info(path[len(SKIN_PREFIX):])}   ·   click: put it on the weapon"
@@ -863,6 +879,7 @@ def draw_browser():
     _text(pad, int(7 * s), text, int(11 * s), COL_DIM, W - 2 * pad)
     if b.pending:
         _rect(0, 0, W, H, (0, 0, 0, 0.35))
+    b.scroll_pointer = None
     b.hits = hits
     gpu.state.blend_set('NONE')
 
@@ -978,6 +995,7 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
         b.thumbs.clear()
         b.sprites.clear()
         b.queue = []
+        b.scroll_pointer = None
         b.pending = None
         b.window_ptr = b.area_ptr = 0
         if b.wearable:
@@ -1014,6 +1032,12 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
                 return (kind, value)
         return None
 
+    def close(self, context, win):
+        ptr = win.as_pointer()
+        self.cleanup(context)
+        bpy.app.timers.register(lambda: _close_window(ptr), first_interval=0.01)
+        return {'FINISHED'}
+
     # -- events
     def modal(self, context, event):
         b = _browser
@@ -1044,11 +1068,13 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
             return {'PASS_THROUGH'}
 
         if etype == 'WINDOW_DEACTIVATE':
+            b.scroll_pointer = None
             b.hover = None                     # the mouse left: stop the preview
             self.redraw(context)
             return {'PASS_THROUGH'}
         pos = self.mouse(context, event)
         if etype == 'MOUSEMOVE':
+            b.scroll_pointer = None
             h = self.hit(pos)
             if h != b.hover:
                 b.hover = h
@@ -1065,7 +1091,9 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
                 delta = cell_h * 0.6 * (1 if etype == 'WHEELDOWNMOUSE' else -1)
             rows = (len(b.shown) + cols - 1) // cols
             b.scroll = max(0.0, min(b.scroll + delta, max(0.0, rows * cell_h - b.grid_height)))
-            b.hover = self.hit(pos)
+            # The old hit rectangles still refer to the rows before scrolling.
+            b.hover = None
+            b.scroll_pointer = pos
             self.redraw(context)
             self.set_timer(context, 0.05)
             return {'RUNNING_MODAL'}
@@ -1084,6 +1112,16 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
                 b.category = "All"
                 b.refilter()
             elif kind == 'cell' and val < len(b.shown):
+                if b.skin_class == AGENTS and b.wearable:
+                    from . import enum_previews_from_directory_items, cs2_legacy_agents
+                    wm = context.window_manager
+                    key = b.shown[val][0].removeprefix(SKIN_PREFIX)
+                    if any(row[0] == key for row in enum_previews_from_directory_items(wm, context)):
+                        wm.my_previews_enum = key
+                        cs2_legacy_agents._redraw()
+                    else:
+                        self.report({'WARNING'}, "Agent list changed. Reopen the gallery.")
+                    return self.close(context, win)
                 b.pending = b.shown[val][0]          # applied by _apply_pending after this redraw
                 if not bpy.app.timers.is_registered(_apply_pending):
                     bpy.app.timers.register(_apply_pending, first_interval=0.05)
@@ -1114,10 +1152,7 @@ class CS2_OT_anim_browser_run(bpy.types.Operator):
                     b.refilter()
                     self.redraw(context)
                     return {'RUNNING_MODAL'}
-                self.cleanup(context)
-                ptr = win.as_pointer()
-                bpy.app.timers.register(lambda: _close_window(ptr), first_interval=0.01)
-                return {'FINISHED'}
+                return self.close(context, win)
             if etype == 'BACK_SPACE':
                 b.search = "" if event.ctrl else b.search[:-1]
                 b.refilter()
@@ -1206,6 +1241,24 @@ def open_stickers(context, owner, catalog):
     return open_wearable(context, STICKERS, sorted(entries, key=lambda e: e[1].casefold()), {})
 
 
+class CS2_OT_choose_agent(bpy.types.Operator):
+    """Scroll or type to search, then click a portrait to select an agent"""
+    bl_idname = "am.choose_agent"
+    bl_label = "Choose Agent"
+
+    def execute(self, context):
+        from . import cs2_legacy_agents as legacy, enum_previews_from_directory_items, get_addon_path
+        entries, icons = [], {}
+        for key, title, _, icon, _ in enum_previews_from_directory_items(context.window_manager, context):
+            local = key.startswith(legacy.PREFIX)
+            entries.append((key, title, "CS:GO" if local else "CS2"))
+            if local:
+                icons[key] = str(legacy._models[key.removesuffix('.png')][2]) if isinstance(icon, int) else ""
+            else:
+                icons[key] = os.path.join(get_addon_path(), "images", key)
+        return open_wearable(context, AGENTS, entries, icons)
+
+
 def open_wearable(context, kind, entries, icons, *, agent=None):
     """Same window, GPU cache, search and selection behavior as weapon skins."""
     b = _browser
@@ -1215,8 +1268,10 @@ def open_wearable(context, kind, entries, icons, *, agent=None):
     b.picker_vm = (vm.path_from_id(), vm.root.session_uid if vm.root else 0)
     b.picker_agent = (agent.name, agent.session_uid) if agent else None
     b.skin_class = kind
+    b.reveal_agent = kind == AGENTS
     b.skin_models.clear()
-    b.skin_title = {SLEEVES: "Sleeves", GLOVES: "Gloves", AGENT_GLOVES: "Agent Gloves", STICKERS: "Stickers"}[kind]
+    b.skin_title = {SLEEVES: "Sleeves", GLOVES: "Gloves", AGENT_GLOVES: "Agent Gloves",
+                    AGENTS: "Agents", STICKERS: "Stickers"}[kind]
     b.skin_entries = [(SKIN_PREFIX + key, title, family) for key, title, family in entries]
     b.skin_categories = list(dict.fromkeys(row[2] for row in entries))
     b.skin_icons, b.icon_want = icons, []
@@ -1354,7 +1409,7 @@ def _close_window(ptr):
     return None
 
 
-classes = (CS2_OT_anim_browser, CS2_OT_anim_browser_run)
+classes = (CS2_OT_anim_browser, CS2_OT_anim_browser_run, CS2_OT_choose_agent)
 
 
 def register():
